@@ -6,7 +6,7 @@ const hints = {
   scratch:
     'Left side · Open a palm, then move up to push or down to pull. Close to release. Right side · Pinch and slide left to cut, right to reopen.',
   custom:
-    'Only your saved gestures play. Hold a pose to sustain an effect or trace a move once for a short accent.',
+    'Small movements sweep the tone. Your saved gestures take priority. Hold a pose or trace a move once.',
 };
 const fillEffects = (select, selected) => {
   for (const effect of effects) select.add(new Option(effect.name, effect.id));

@@ -5,10 +5,7 @@ import { makeStrokes } from '../strokes.js';
 
 // A synthetic palm and articulated fingers in palm-length units. Feed actual
 // landmarks through the tracker so its smoothing and role assignment run too.
-function hand(
-  aspect,
-  { size = 0.16, x = 0.3, y = 0.53, angle = 0, width = 1, length = 1, digits = 2 } = {}
-) {
+function hand(aspect, { size = 0.16, x = 0.3, y = 0.53, angle = 0, width = 1, length = 1, digits = 2 } = {}) {
   const joints = [
     [0, 0.8],
     [-0.28, 0.55],
@@ -163,6 +160,32 @@ test('Wrist rotation, foreshortening, horizontal scratching and note changes do 
       for (let i = 1; i <= n; i++) step([gesture(i / n)]);
       step([gesture(1)], hz);
       assert.deepEqual(hits, [[], []], hz + ' Hz: ' + gesture);
+    }
+  }
+});
+
+test('on a phone the initial rise can be faster than the final peak, and still only strikes once', () => {
+  for (const hz of [10, 12, 15, 20, 24]) {
+    const { step, hits } = rig(hz, 9 / 16);
+    step([{ size: 0.12 }], 4);
+    for (const scale of [1.03, 1.24, 1.26, 1.26, 1.2, 1.05, 1]) {
+      step([{ size: 0.12 * scale }]);
+    }
+    step([{ size: 0.12 }], hz);
+    assert.equal(hits[0].length, 1, String(hz));
+    assert.deepEqual(hits[1], []);
+  }
+});
+
+test('low frame rate support requires independent growth on both axes, never one enlarged frame', () => {
+  for (const hz of [8, 10, 12]) {
+    for (const scale of [1, 1.05]) {
+      const { step, hits } = rig(hz, 9 / 16);
+      step([{ size: 0.12 }], 5);
+      step([{ size: 0.12, width: scale }]);
+      step([{ size: 0.16 }]);
+      step([{ size: 0.12 }], 5);
+      assert.deepEqual(hits, [[], []]);
     }
   }
 });

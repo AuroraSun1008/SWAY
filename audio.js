@@ -248,7 +248,13 @@ export class Deck {
     this._shade.frequency.value = 2350;
     this._shade.gain.value = 0;
     this._shadeTarget = 0;
-    this._sum.connect(this._shade).connect(this._limiter);
+    this._sweep = ctx.createBiquadFilter();
+    this._sweep.type = 'peaking';
+    this._sweep.frequency.value = 1000;
+    this._sweep.Q.value = 0.95;
+    this._sweep.gain.value = 0;
+    this._sweeping = false;
+    this._sum.connect(this._shade).connect(this._sweep).connect(this._limiter);
     this._faders = stereoFaders(ctx, this._limiter, this._master);
     this._drums = { left: drumSample(ctx, 'left'), right: drumSample(ctx, 'right') };
     this._master.connect(this._meter).connect(ctx.destination);
@@ -285,6 +291,7 @@ export class Deck {
   }
 
   _closeRack() {
+    this.sweep(null);
     this.shade(0);
     this._accompaniment?.stop();
     for (const hit of this._hits.values()) fadeVoice(hit, this._ctx.currentTime);
@@ -308,6 +315,7 @@ export class Deck {
         this._accompaniment?.stop();
         this.wave(null);
         this.shade(0);
+        this.sweep(null);
       }
       const gain = this._master.gain;
       // Smooth the rise when a hand leaves camera range. Preserve a quick mute.
@@ -358,6 +366,24 @@ export class Deck {
     this._hits.set(side, voice);
     node.start(now);
     return true;
+  }
+
+  // This never seeks or launches a sample. Schedule the return to dry on
+  // the audio clock too, so a throttled camera or tab cannot hold a boost.
+  sweep(motion) {
+    if (!this._sweep) return;
+    const active = this.playing && !this._scratching && this._fx.volume &&
+      Number.isFinite(motion?.amount) && Number.isFinite(motion?.color) && motion.amount > 0;
+    if (!active && !this._sweeping) return;
+    const { gain, frequency } = this._sweep;
+    const now = this._ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    if (active) {
+      frequency.setTargetAtTime(360 * 9 ** clamp(motion.color), now, 0.029);
+      gain.setTargetAtTime(4.4 * clamp(motion.amount), now, 0.019);
+      gain.setTargetAtTime(0, now + 0.18, 0.04);
+    } else gain.setTargetAtTime(0, now, 0.022);
+    this._sweeping = !!active;
   }
 
   shade(db) {
@@ -593,6 +619,7 @@ export class Deck {
     if (!this._buffer || !Number.isFinite(velocity)) return;
     this._accompaniment?.stop();
     this.wave(null);
+    this.sweep(null);
     this._scratching = true;
     this._syncSlip();
     this._move(Math.abs(velocity) < 0.035 ? 0 : clamp(velocity, -3, 3));

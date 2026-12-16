@@ -556,7 +556,8 @@ test('camera tone shapes both channels before the limiter with bounded smoothing
   assert.equal(filter.type,'highshelf');
   assert.equal(filter.frequency.value,2350);
   assert.equal(d._sum.connections[0].dest,filter);
-  assert.equal(filter.connections[0].dest,d._limiter);
+  assert.equal(filter.connections[0].dest,d._sweep);
+  assert.equal(d._sweep.connections[0].dest,d._limiter);
   assert.equal(filter.gain.value,0);
   d.shade(100);
   assert.equal(filter.gain.value,3);
@@ -572,4 +573,27 @@ test('camera tone shapes both channels before the limiter with bounded smoothing
   assert.equal(filter.gain.value,0);
   d.shade(-1);
   assert.equal(filter.gain.value,0);
+});
+
+test('free motion is bounded and releases on the audio clock, pad takeover, mute, scratch or pause', async()=>{
+  const d = await start();
+  const {gain, frequency} = d._sweep;
+  const move = () => d.sweep({amount: 10, color: 2});
+  move();
+  assert.equal(gain.events.at(-2).value,4.4);
+  assert.equal(frequency.value,3240);
+  assert.equal(gain.events.at(-1).value,0);
+  assert.equal(gain.events.at(-1).time,d._ctx.currentTime+.18);
+  for (const stop of [()=>d.sweep(null),()=>d.setFX({volume:0}),()=>d.scratch(1),()=>d.pause()]){
+    move();
+    assert.ok(d._sweeping);
+    stop();
+    assert.ok(!d._sweeping);
+    assert.equal(gain.events.at(-1).value,0);
+    assert.equal(gain.events.at(-1).time,d._ctx.currentTime);
+    d.setFX({volume:1});
+    d.release();
+  }
+  move();
+  assert.ok(!d._sweeping);
 });

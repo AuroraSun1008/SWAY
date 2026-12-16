@@ -36,14 +36,16 @@ function readTilt(history) {
   return 0.5 + Math.sign(turn) * 0.26 * smooth((Math.abs(turn) - 0.15) / 0.35);
 }
 
-function swipe(history, now) {
+function swipe(history, now, aspect) {
   // Confirm an open, fast horizontal stroke with several samples. A single
   // spurious camera coordinate must not change the track's playhead.
-  const rows = history.filter((p) => p.t >= now - 138);
+  let rows = history.filter((p) => p.t >= now - 138);
+  if (rows.length < 3 && history.length >= 3 && now - history.at(-3).t <= 260)
+    rows = history.slice(-3);
   if (rows.length < 3 || rows.some((p) => !p.open)) return 0;
   const end = rows.at(-1),
     start = rows[0],
-    dx = end.x - start.x;
+    dx = (end.x - start.x) / Math.min(1, aspect);
   const speed = (dx * 1000) / (now - start.t);
   if (
     Math.abs(dx) < 0.175 ||
@@ -54,7 +56,7 @@ function swipe(history, now) {
   )
     return 0;
   const dir = Math.sign(dx);
-  const move = rows.map((p, i) => (i ? dir * (p.x - rows[i - 1].x) : 0));
+  const move = rows.map((p, i) => (i ? dir * (p.x - rows[i - 1].x) / Math.min(1, aspect) : 0));
   if (move.some((d) => d < -0.004) || Math.max(...move) > 0.78 * Math.abs(dx)) return 0;
   return dir * Math.min(2, 1.12 + (Math.abs(speed) - 2.35) * 0.38);
 }
@@ -131,7 +133,7 @@ export function makeExpression() {
       !Number.isFinite(now) ||
       !(aspect > 0 && aspect < 10) ||
       now <= lastTime ||
-      now - lastTime > 180
+      now - lastTime > 225
     )
       reset();
     const dt = lastTime == null ? 0 : now - lastTime;
@@ -189,7 +191,7 @@ export function makeExpression() {
     if (snapshot.fusion < 0.1 || wave) joinedAt = undefined;
     else joinedAt ??= now;
     snapshot.fusion = joinedAt == null ? 0 : snapshot.fusion * smooth((now - joinedAt - 70) / 130);
-    snapshot.speed = wave || snapshot.fusion > 0.05 || hits.some(Boolean) ? 0 : swipe(path, now);
+    snapshot.speed = wave || snapshot.fusion > 0.05 || hits.some(Boolean) ? 0 : swipe(path, now, aspect);
 
     const firstLift = primary.pose === 'wave' && wave?.single && path.at(-1).open;
     const occupied =

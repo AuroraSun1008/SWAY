@@ -2,7 +2,9 @@
 // survive capture. Coordinates are the mirrored points returned by PoseTracker.
 const count = 13,
   width = 22,
-  gap = 190,
+  // A single missing frame at 10 Hz costs 200 ms. Leave a little room for
+  // jitter, but expire the trace before PoseTracker restarts its smoothing.
+  gap = 235,
   maxMs = 3000;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const finite = Number.isFinite;
@@ -161,16 +163,50 @@ export function similarGesture(a, b) {
     : Math.min(mismatch(a.rows, b.rows), mismatch(b.rows, a.rows)) < 0.79;
 }
 
+// A semicircle and a straight swipe can have the same endpoints. Measure
+// perpendicular travel relative to the actual path to separate the two.
+function straightSwipe(rows) {
+  const a = rows[0],
+    b = rows.at(-1);
+  const x = b[0] - a[0],
+    y = b[1] - a[1];
+  const lengthSq = x * x + y * y;
+  return (
+    lengthSq > 0.004 && rows.every((r) => Math.abs((r[0] - a[0]) * y - (r[1] - a[1]) * x) < 0.22 * lengthSq)
+  );
+}
+
 function motionCost(template, history, now) {
   if (history.length < 5) return Infinity;
   const available = now - history[0].t;
   const minimum = 0.67 * extent(template.rows);
+  const straight = straightSwipe(template.rows);
   let best = Infinity;
-  for (const scale of [0.58, 0.72, 0.86, 1, 1.17, 1.38, 1.65]) {
+  // Short arcs can crest between two phone frames. Try intermediate
+  // durations instead of widening the acceptance threshold.
+  for (const scale of [0.58, 0.65, 0.72, 0.79, 0.86, 0.93, 1, 1.17, 1.38, 1.65]) {
     const duration = template.ms * scale;
     if (duration < 110 || duration > available + 30) continue;
     const rows = sample(history, now - duration, now);
     if (extent(rows) < minimum) continue;
+    if (straight) {
+      if (!straightSwipe(rows)) continue;
+      // Interpolating a single landmark jump would manufacture a swipe.
+      // A real stroke needs travel across at least two camera intervals.
+      const a = rows[0],
+        b = rows.at(-1);
+      const maxStep = 0.85 * Math.hypot(a[0] - b[0], a[1] - b[1]);
+      let discontinuity = false;
+      for (let i = history.length - 1; i > 0 && history[i].t > now - duration; i--) {
+        const u = history[i].row,
+          v = history[i - 1].row;
+        if (Math.hypot(u[0] - v[0], u[1] - v[1]) > maxStep) {
+          discontinuity = true;
+          break;
+        }
+      }
+      if (discontinuity) continue;
+    }
     best = Math.min(best, mismatch(template.rows, rows));
   }
   return best;
@@ -189,15 +225,52 @@ function released(lock, history, row, now) {
   return now - recent[0].t >= 160 && recent.every((f) => distance(f.row, row) < 0.025);
 }
 
+// When "up" or "down" overlaps "up then back", a half gesture alone
+// cannot identify the intended sample. Only a conflicting one-way stroke
+// waits for the palm to settle briefly at its destination.
+function overlapsArc(template, other) {
+  if (template === other || other.kind !== 'motion') return false;
+  const first = template.rows[0],
+    last = template.rows.at(-1),
+    origin = other.rows[0];
+  const length = distance(first, last);
+  if (length < 0.8 * extent(template.rows) || distance(first, origin, 3) > 0.135) return false;
+  const range = extent(other.rows);
+  if (range < length * 0.55 || range > length * 1.9 || distance(origin, other.rows.at(-1)) > range * 0.38)
+    return false;
+  const middle = other.rows[count >> 1];
+  const dot = middle.reduce((sum, n, k) => sum + (n - origin[k]) * (last[k] - first[k]), 0);
+  return Math.abs(dot) > 0.84 * length * range;
+}
+
+function settledPath(template, trace, row, now) {
+  let end = trace.length - 1;
+  while (end >= 0 && now - trace[end].t < 175) end--;
+  // Two intervals distinguish a stop from two samples either side of a turn.
+  if (end < 0 || trace.length - end < 3) return [];
+  const first = template.rows[0],
+    last = template.rows.at(-1);
+  const distanceSq = distance(first, last) ** 2;
+  for (let i = end; i < trace.length - 1; i++) {
+    const past = trace[i].row;
+    if (distance(row, past) > 0.032) return [];
+    const projection = row.reduce((sum, n, k) => sum + (n - past[k]) * (last[k] - first[k]), 0) / distanceSq;
+    if (projection < -0.03 || projection > 0.055) return [];
+  }
+  return trace.slice(0, end + 1);
+}
+
 function choose(allowed, history, now, row, heldPose, lock) {
   const tail = history.filter((f) => now - f.t < 140);
   const steady = !heldPose && tail.every((f) => distance(f.row, row) < 0.055);
   const ranked = allowed
     .map((b) => {
       const motion = b.template.kind === 'motion';
-      const trace = b.id === lock?.id ? history.filter((f) => f.t >= lock.rearmed) : history;
+      let trace = b.id === lock?.id ? history.filter((f) => f.t >= lock.rearmed) : history;
+      if (motion && trace.length >= 5 && allowed.some((a) => overlapsArc(b.template, a.template)))
+        trace = settledPath(b.template, trace, row, now);
       const cost = motion
-        ? motionCost(b.template, trace, now)
+        ? motionCost(b.template, trace, trace.at(-1)?.t)
         : steady
           ? distance(b.template.rows[0], row, 3) / 0.094
           : Infinity;
@@ -249,9 +322,10 @@ export function makeGestureMatcher() {
       // A deliberate motion with that very same pose can still take over.
       if (current?.template.kind === 'pose' && distance(current.template.rows[0], row, 3) < 0.125)
         state.lastPose = now;
-      const held = current?.template.kind === 'pose' && now - state.lastPose <= 80;
+      const held = current?.template.kind === 'pose' && now - state.lastPose <= 120;
       if (!held) state.active = undefined;
-      if (state.lock?.rearmed === Infinity && released(state.lock, history, row, now)) state.lock.rearmed = now;
+      if (state.lock?.rearmed === Infinity && released(state.lock, history, row, now))
+        state.lock.rearmed = now;
       const winner = choose(allowed, history, now, row, held, state.lock);
       if (state.pending !== winner?.id) {
         state.pending = winner?.id;

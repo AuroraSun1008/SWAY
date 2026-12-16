@@ -69,7 +69,7 @@ export function palmSample(hand, aspect, t) {
   if (values.length === 7 && reaches?.length === 4 && reaches.every(Number.isFinite)) {
     values.push(reaches.reduce((sum, x) => sum + x, 0) / 4);
   }
-  return { x, t, values, reaches, depth: hand.depth ?? 0.5 };
+  return { x, t, values, reaches, depth: hand.depth ?? 0.5, axes: hand.palmAxes };
 }
 
 // Detect the start of one stroke. Use only the recent approach: no need to
@@ -82,12 +82,25 @@ function startStroke(history, hand) {
   if (rows.length < 3 || elapsed < 55 || hand.pose === 'pinch' || hand.pose === 'fist') return null;
   // Let a push towards the lens reach the drum detector.
   if (Math.abs(end.depth - start.depth) > 0.075) return null;
+  // Depth is smoothed for volume. Raw length and width respond earlier:
+  // if both grow or shrink together, give the drum stroke priority even
+  // when a forward reach also has a small vertical component.
+  if (
+    end.axes &&
+    rows.some((p) => {
+      if (!p.axes) return false;
+      const length = Math.log(end.axes[0] / p.axes[0]);
+      const width = Math.log(end.axes[1] / p.axes[1]);
+      return Math.abs(length - width) < 0.13 && Math.abs(length + width) > 0.205;
+    })
+  )
+    return null;
   let best = null;
   for (let axis = 0; axis < end.values.length; axis++) {
     const centre = start.values[axis];
     const delta = end.values[axis] - centre;
     const distance = Math.abs(delta);
-    const min = axis === 0 ? 0.018 : axis === 7 ? 0.19 : 0.14;
+    const min = axis === 0 ? 0.018 : axis === 7 ? 0.19 : 0.122;
     const score = distance / min;
     if (score < Math.max(1, elapsed / 132) || (best && score <= best.score)) continue;
     // Small strokes need a little more evidence than large ones. Ignore
@@ -143,8 +156,13 @@ function startStroke(history, hand) {
 
 // Keep the bend across a rounded crest. Repeated tiny reversals around a
 // resting palm should still release it, even when the landmarks never freeze.
-function rested(history, axis, t) {
-  const tail = history.filter((p) => p.t >= t - 280).map((p) => p.values[axis]);
+function rested(history, { axis, centre }, t) {
+  // At a low camera rate three samples can sit on the rounded crest. Keep
+  // a fourth sample so a slow return stays part of the same gesture.
+  const tail = history
+    .filter((p, i) => history[i + 1]?.t >= t - 280 || i >= history.length - 4)
+    .map((p) => p.values[axis]);
+  if (axis && tail.every((v) => Math.abs(v - centre) < 0.065)) return true;
   const span = Math.max(...tail) - Math.min(...tail);
   const floor = axis ? 0.021 : 0.0045;
   if (span < floor) return true;
@@ -278,7 +296,7 @@ export function readWave(track, hand, point, dt) {
     }
   }
   const stroke = track.stroke;
-  if (stroke && rested(history, stroke.axis, t)) track.stroke = null;
+  if (stroke && rested(history, stroke, t)) track.stroke = null;
   if (track.active) {
     const { axis, range, span } = track.active;
     // A sustained hold must not retrigger a past cycle.

@@ -188,8 +188,10 @@ export class Hands {
       busy = false;
     let serial = 0,
       lastSerial = 0,
+      decodedAt = -Infinity,
       lastTime = -1,
       sampled = -Infinity,
+      stale = 0,
       active = performance.now(),
       resumed = -Infinity;
     const error = () => fail('Hand tracking stopped. Try turning the camera on again.');
@@ -197,6 +199,7 @@ export class Hands {
     const decoded = () => {
       if (signal.aborted) return;
       serial++;
+      decodedAt = performance.now();
       callback = video.requestVideoFrameCallback(decoded);
     };
     callback = video.requestVideoFrameCallback?.(decoded);
@@ -214,14 +217,14 @@ export class Hands {
       busy = false;
       // Drop a result captured before a phone rotation or long worker stall.
       const now = performance.now();
-      if (
-        signal.aborted ||
-        width !== video.videoWidth ||
-        height !== video.videoHeight ||
-        now - sampled > 400
-      )
+      if (signal.aborted || width !== video.videoWidth || height !== video.videoHeight) return;
+      if (now - sampled > 400) {
+        if (++stale === 3) fallback();
         return;
-      this.onFrame(poses.update(landmarks, width / height, now));
+      }
+      stale = 0;
+      // Gesture speed follows the camera, not fluctuating inference latency.
+      this.onFrame(poses.update(landmarks, width / height, sampled), sampled);
     };
     // An accepted worker startup doesn't guarantee frame transfer or inference
     // works. Keep the stream, switch once, never open a second camera.
@@ -257,7 +260,10 @@ export class Hands {
       if (busy || now - sampled < (this.worker ? 25 : 32)) return;
       const w = video.videoWidth,
         h = video.videoHeight;
-      const stalled = video.currentTime === lastTime && serial === lastSerial;
+      // A live video clock can advance even while the same image is on
+      // screen. Prefer decoded frames and allow a clock fallback if the
+      // browser stops sending video callbacks.
+      const stalled = serial === lastSerial && (now - decodedAt < 220 || video.currentTime === lastTime);
       if (video.paused || track.muted || video.readyState < 2 || !w || !h || stalled) {
         if (now - active > 6000) return fail('Camera preview stopped. Reopen the camera and try again.');
         if ((video.paused || now - active > 900) && now - resumed > 1000) {

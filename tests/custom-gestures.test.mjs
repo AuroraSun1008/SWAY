@@ -234,3 +234,93 @@ test('return stroke can play a separate binding in the opposite direction', () =
     ['R', 'L']
   );
 });
+
+// 9:16 streamed palm paths through the same smoothing as a phone, with
+// independent changes in speed, range, sampling rate and a lost detection.
+function phoneTrace(move, seconds = 0.65, amount = 1, start = 0.36) {
+  return (t) => {
+    const w = Math.min(1, Math.max(0, (t - start) / seconds));
+    const u = (1 - Math.cos(w * Math.PI)) * 0.5;
+    const arc = Math.sin(w * Math.PI);
+    const step = 0.2 * amount;
+    switch (move) {
+      case 'right':
+        return { x: 0.26 + (u * step) / (9 / 16) };
+      case 'left':
+        return { x: 0.68 - (u * step) / (9 / 16) };
+      case 'up':
+        return { x: 0.37, y: 0.61 - step * u };
+      case 'lift':
+        return { x: 0.37, y: 0.61 - arc * step };
+      case 'down':
+        return { x: 0.37, y: 0.39 + step * u };
+      case 'loop':
+        return {
+          x: 0.48 + (0.1 * amount * Math.cos(w * 2 * Math.PI)) / (9 / 16),
+          y: 0.51 - 0.12 * amount * Math.sin(w * 2 * Math.PI),
+        };
+      case 'wrist':
+        return { x: 0.49, angle: 0.9 * u * amount };
+      case 'roll':
+        return { x: 0.45, angle: arc * amount };
+      case 'in':
+        return { x: 0.45, size: 0.1 + 0.08 * amount * u };
+    }
+  };
+}
+const phone = (path, fps, drop = false, noise = 0.0026) =>
+  take(path, { fps, aspect: 9 / 16, noise, seconds: 2.1, scale: 0.135 }).filter(
+    (_, i) => !drop || i !== Math.round(fps * 0.72)
+  );
+const onPhone = (move) => binding(captureGesture(phone(phoneTrace(move), 24, false, 0.001)), 'either', move);
+const phoneRates = [10, 12, 15, 20, 24];
+
+test('A 10 Hz pose survives one missing or incorrect frame without firing the drum twice', () => {
+  for (const fps of phoneRates) {
+    const held = phone(() => ({}), fps, true);
+    assert.equal(hits(perform(held, binding(pose))).length, 1);
+    const glitch = phone(() => ({}), fps);
+    const i = Math.round(fps * 0.68);
+    glitch[i].hand = phone(() => ({ digits: '0000' }), fps)[i].hand;
+    assert.equal(hits(perform(glitch, binding(pose))).length, 1);
+  }
+});
+
+test('One complete mobile gesture triggers once at different rates, speeds and reaches', () => {
+  for (const move of ['right', 'lift', 'down', 'wrist', 'roll', 'in', 'loop']) {
+    const fx = onPhone(move);
+    for (const fps of phoneRates)
+      for (const seconds of [0.46, 0.7, 0.9])
+        for (const amount of [0.8, 1, 1.15])
+          for (const drop of [true, false]) {
+            const played = phone(phoneTrace(move, seconds, amount, 0.315), fps, drop);
+            assert.equal(hits(perform(played, fx)).length, 1, [move, fps, seconds, amount, drop].join(' / '));
+          }
+  }
+});
+
+test('A loop is not two opposing swipes and a landmark discontinuity cannot play a swipe', () => {
+  const fx = ['left', 'right', 'down', 'loop'].map(onPhone);
+  for (const fps of phoneRates) {
+    const circle = phone(phoneTrace('loop'), fps);
+    assert.deepEqual(
+      hits(perform(circle, ...fx)).map((m) => m.id),
+      ['loop']
+    );
+    const jump = phone((t) => ({ x: t < 0.55 ? 0.26 : 0.62 }), fps);
+    assert.equal(hits(perform(jump, ...fx)).length, 0);
+  }
+});
+
+test('If both a push and a push-return are mapped, play exactly the completed motion', () => {
+  const fx = ['up', 'down', 'lift', 'wrist', 'roll'].map(onPhone);
+  for (const fps of phoneRates)
+    for (const move of ['up', 'lift', 'wrist', 'roll']) {
+      const trace = phone(phoneTrace(move, 0.7, 0.91, 0.315), fps, true, 0.0028);
+      assert.deepEqual(
+        hits(perform(trace, ...fx)).map((m) => m.id),
+        [move],
+        move + ' at ' + fps + ' Hz'
+      );
+    }
+});

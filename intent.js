@@ -78,7 +78,7 @@ export function makeIntent() {
       if (
         !last ||
         now <= last.t ||
-        now - last.t > 180 ||
+        now - last.t > 225 ||
         last.values.length !== point.values.length ||
         track.side !== hand.side
       ) {

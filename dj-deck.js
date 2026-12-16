@@ -6,9 +6,10 @@ const usable = (h) => Number.isFinite(h.palmX) && Number.isFinite(h.palmY) && h.
 function continuous(track, hand, aspect, now) {
   if (!track || track.id !== hand.id || track.aspect !== aspect) return false;
   const dt = now - track.time;
-  // Reacquire after a tracking glitch instead of scratching across an occlusion.
+  // An 8 Hz phone can take 160 ms between frames. Allow uneven intervals
+  // without letting longer gaps turn an implausible jump into a stroke.
   const travel = Math.hypot((hand.palmX - track.x) * aspect, hand.palmY - track.y);
-  return dt > 0 && dt <= 145 && travel < track.size * (0.48 + 0.016 * dt);
+  return dt > 0 && dt <= 205 && travel < Math.min(0.29, track.size * Math.min(2.1, 0.48 + 0.016 * dt));
 }
 
 function acquire(hand, aspect, now) {
@@ -30,14 +31,22 @@ function slide(track, hand, now) {
 }
 
 function platterSpeed(track, hand, now) {
-  if (now - track.since < 120) return null;
   const history = track.history;
   history.push({ t: now, y: hand.palmY });
-  if (history.length === 1) return 0;
+  if (history.length === 1) return null;
   // A short time window, not a fixed frame count, keeps the pitch consistent
   // across camera rates. Do not integrate the speed or wait for another stroke.
   while (now - history[1].t >= 42) history.shift();
   const dy = history[0].y - hand.palmY;
+  // Keep the first displacement during pickup. A definite vertical push can
+  // take the platter early, but drifting or still palms wait the full 120 ms.
+  if (!track.engaged) {
+    const age = now - track.since;
+    const excursion = Math.abs(dy);
+    const sideways = Math.abs(track.x - hand.palmX) * track.aspect;
+    if (age < 120 && (age < 60 || excursion < 0.18 * track.size || excursion < sideways)) return null;
+    track.engaged = true;
+  }
   const distance = Math.max(0, Math.abs(dy) / track.size - 0.035);
   const speed = (distance * 1000) / ((now - history[0].t) * 3.2);
   return speed < 0.05 ? 0 : Math.sign(dy) * Math.min(speed, 3);
@@ -53,7 +62,7 @@ function faderLevel(track, hand) {
 }
 
 export function makeScratchDeck() {
-  let platter, fader;
+  let platter, fader, firstPalm, firstPinch;
 
   function read(hands, aspect, now) {
     // Assign by the visible half at pickup. Hysteresis lets the performer work
@@ -68,7 +77,9 @@ export function makeScratchDeck() {
     let speed = null;
     if (left) {
       if (!continuous(platter, left, aspect, now)) {
-        platter = { ...acquire(left, aspect, now), history: [] };
+        platter = continuous(firstPalm, left, aspect, now)
+          ? { ...firstPalm, history: [{ t: firstPalm.time, y: firstPalm.y }] }
+          : { ...acquire(left, aspect, now), history: [] };
       }
       speed = platterSpeed(platter, left, now);
       slide(platter, left, now);
@@ -77,12 +88,27 @@ export function makeScratchDeck() {
     let level = 1;
     if (right) {
       if (!continuous(fader, right, aspect, now)) {
-        fader = { ...acquire(right, aspect, now), position: 1 };
+        const pickup = continuous(firstPinch, right, aspect, now) ? firstPinch : acquire(right, aspect, now);
+        fader = { ...pickup, position: 1 };
       }
       level = faderLevel(fader, right);
       slide(fader, right, now);
     } else fader = null;
 
+    // PoseTracker returns neutral until it confirms a new hand shape. Keep
+    // one plausible starting point, never sound it without confirmation.
+    firstPalm = firstPinch = null;
+    for (const hand of hands) {
+      if (hand.pose !== 'neutral' || !usable(hand)) continue;
+      if (hand.palmX < 0.5 && hand.reaches?.filter((r) => r > 0.45).length >= 3) {
+        firstPalm = acquire(hand, aspect, now);
+      } else if (hand.palmX >= 0.5 && hand.points?.length === 21) {
+        const a = hand.points[4],
+          b = hand.points[8];
+        if (Math.hypot((a.x - b.x) * aspect, a.y - b.y) < 0.32 * hand.size)
+          firstPinch = acquire(hand, aspect, now);
+      }
+    }
     const label = [];
     if (left) label.push(speed == null ? 'Ready' : speed === 0 ? 'Hold' : speed > 0 ? 'Forward' : 'Back');
     if (right) label.push(level === 0 ? 'Cut' : 'Fader ' + Math.round(level * 100) + '%');
@@ -90,7 +116,7 @@ export function makeScratchDeck() {
   }
 
   read.reset = () => {
-    platter = fader = null;
+    platter = fader = firstPalm = firstPinch = null;
   };
   return read;
 }

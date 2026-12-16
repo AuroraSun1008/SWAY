@@ -14,6 +14,7 @@ import { makeScratchDeck } from './dj-deck.js';
 import { bindScratchKeys } from './scratch-keys.js';
 import { bindCues } from './hot-cues.js';
 import { makeExpression } from './expression.js';
+import { makeSweep, sweepOccupied } from './sweep.js';
 import { banks, controls, fingers, icon, tips } from './performance.js';
 import { Deck } from './audio.js';
 import { sleeve } from './sleeve.js';
@@ -70,6 +71,7 @@ library.forEach((track, i) => {
 });
 let theme = deckTheme(library[0].paper);
 const expression = makeExpression();
+const sweep = makeSweep();
 const platter = makeScratchDeck(), matchCustom = makeGestureMatcher();
 let studio, resetKeys, cues;
 const available = () => live && !drawer.open && !studio?.open && !browsing;
@@ -392,13 +394,13 @@ const movements = [
   [
     'M5 32C7 8 32 1 32 13S9 35 14 21S35 25 42 9 M36 33H46M41 28V38',
     'Your gestures',
-    'Open Gestures, choose an effect and enable the camera. Record one hand for a pose or a single motion. Test, save, then tap Done. Custom plays only your mappings. Select Flow for the original controls.',
+    'Open Gestures, choose an effect and enable the camera. Record one hand for a pose or a single motion. Test, save, then tap Done. Your saved gestures take priority over light tone sweeps. Select Flow for the original controls.',
     'In Gestures you can change a saved effect or remove a mapping. Hand patterns stay in this browser. A camera is required for recording and recognition.',
   ],
   [
     'M3 24h5m5-9v18m7-25v32m7-27v22m7-16v10m7-7v4',
     'Flow',
-    'With Auto accompaniment on, slide an open palm steadily sideways for half a second. Its height selects one of five notes if the song has a clear key. Bounce straight up and down in time for soft percussion. Turn it off to play just the track and your effects.',
+    'Move a little to sweep the tone. With Auto accompaniment on, slide an open palm steadily sideways for half a second. Its height selects one of five notes if the song has a clear key. Bounce straight up and down in time for soft percussion. Turn it off to play just the track and your effects.',
     'Flow follows movement on camera. Without a camera, drag across the stage, tap pads or use the keys below.',
   ],
 
@@ -673,6 +675,8 @@ function resetFlow() {
   matchCustom.reset();
   platter.reset();
   expression.reset();
+  sweep.reset();
+  deck.sweep(null);
   $('#toneReadout').hidden = true;
   deck.shade(0);
   fx.wave = null;
@@ -905,9 +909,15 @@ function releaseCameraFX() {
     anchors = [];
   }
 }
-function onHands(hands) {
+function lightTouch(hands, aspect, now, occupied, held) {
+  const motion = sweep(hands, aspect, now, occupied);
+  if (held && motion) motion.amount *= 0.65;
+  deck.sweep(motion);
+  fx.wave = motion && { amount: motion.amount * 0.45, bend: (motion.color - 0.5) * 1.4, rate: 1.2 };
+  if (motion?.amount > 0.14) return 'Sweep · ' + (motion.color < 0.5 ? 'Warm' : 'Bright');
+}
+function onHands(hands, now = performance.now()) {
   if (!live || cameraState !== 'on') return;
-  const now = performance.now();
   const aspect = feed.videoWidth / feed.videoHeight;
   if (studio.open) {
     preview(hands);
@@ -918,8 +928,11 @@ function onHands(hands) {
   if (listening && studio.mode === 'custom') {
     const matches = matchCustom(hands, aspect, now, studio.rows);
     const output = actions(matches, studio.rows);
-    preview(hands, null, output.label || (hands.length ? 'Tracking · Custom' : 'Show your hand'));
-    anchors = matches.map(m=>m.hand);
+    const reserved = matches.some((match) => match.trigger ||
+      studio.rows.find((row) => row.id === match.id)?.template.kind === 'motion');
+    const touch = lightTouch(hands, aspect, now, reserved, matches.length > 0);
+    preview(hands, null, output.label || touch || (hands.length ? 'Tracking · Custom' : 'Show your hand'));
+    anchors = hands;
     playCustom(output);
     return;
   }
@@ -943,9 +956,11 @@ function onHands(hands) {
   }
   const state = expression(hands, aspect, now, { following, fingerPads, accompany });
   const { playing, wave, note, hits, snapshot } = state;
-  preview(playing, state);
+  const held = snapshot.left.length || snapshot.right.length;
+  const touch = lightTouch(hands, aspect, now, !following || sweepOccupied(state), held);
+  preview(playing, state, playing.some((h) => h.pending) ? undefined : touch);
   if (following) {
-    fx.wave = wave;
+    if (wave) fx.wave = wave;
     lastWaveAt = wave && playing.length === 1 ? now : -Infinity;
     deck.shade(state.shade);
     deck.wave(wave);

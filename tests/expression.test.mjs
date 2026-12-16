@@ -220,3 +220,33 @@ test('a quiet hand after one gesture releases with tracking noise, with auto acc
       );
     }
 });
+
+test('portrait flicks use frame widths even if the camera provides only three samples', () => {
+  for (const hz of [8, 10, 12, 15, 24, 30]) {
+    for (const dir of [-1, 1]) {
+      const flick = run(hz, t => hand(.5, .5 + dir * (Math.min(.72, t * 2.7) - .36)), {}, .8, 9/16);
+      assert.ok(flick.some(s => dir * s.snapshot.speed > 1), String(hz));
+      assert.ok(flick.every(s => dir * s.snapshot.speed >= 0));
+      const spike = run(hz, (_, i) => hand(.5, i === 2 ? .89 : .12), {}, .8, 9/16);
+      assert.ok(spike.every(s => !s.snapshot.speed));
+    }
+  }
+});
+
+test('one slow arc stays continuous over a rounded peak and a dropped phone frame', () => {
+  for (const fps of [10, 12, 15, 20, 24]) {
+    const read = makeExpression();
+    let previous = false, starts = 0;
+    for (let i = 0; i < 3 * fps; i++) {
+      const t = i / fps;
+      if (i === Math.round(.9 * fps)) continue;
+      const phi = Math.PI * Math.max(0, Math.min(1,(t - .4)));
+      const state = read([hand(.5 - .12 * Math.sin(phi))],9/16,t*1000);
+      if (state.wave && !previous) starts++;
+      previous = !!state.wave;
+      assert.ok(!state.note && !state.snapshot.speed && !state.hits.some(Boolean));
+    }
+    assert.equal(starts,1,String(fps));
+    assert.equal(previous,false);
+  }
+});

@@ -298,3 +298,47 @@ test('Stopping during a permission prompt releases any late stream', async (t) =
   await flush();
   assert.ok(stopped && !video.srcObject && !workers.length);
 });
+
+test('mobile motion uses capture intervals even with uneven worker delays', async (t) => {
+  const { tracker, tick, workers } = rig(t);
+  const times = [];
+  tracker.onFrame = (_, time) => times.push(time);
+  await tracker.start();
+  tick(40);
+  tick(80);
+  workers[0].reply({ landmarks: [hand] });
+  tick(20);
+  tick(10);
+  workers[0].reply({ landmarks: [hand] });
+  assert.deepEqual(times, [40, 140]);
+});
+
+test('repeatedly stale worker results switch to local detection on the same phone stream', async (t) => {
+  const { tracker, tick, workers, frames } = rig(t);
+  await tracker.start();
+  for (let i = 0; i < 3; i++) {
+    tick(40);
+    tick(420);
+    workers[0].reply({ landmarks: [hand] });
+  }
+  await flush();
+  assert.equal(frames.length, 0);
+  assert.ok(workers[0].stopped);
+  tick(50);
+  assert.equal(frames[0][0].side, 'left');
+});
+
+test('a 10 fps camera does not repeat frames just because the mobile video clock advances', async (t) => {
+  const { tracker, video, tick, workers, requests } = rig(t);
+  await tracker.start();
+  for (let i = 0; i < 15; i++) {
+    video.currentTime += .05;
+    tick(50, i % 2 === 0);
+    assert.equal(requests.length, 1 + Math.floor(i/2));
+    if (i % 2 === 0) workers[0].reply({landmarks: [hand]});
+  }
+  // A camera whose frame callbacks stop entirely can still track by time.
+  video.currentTime += .25;
+  tick(250,false);
+  assert.equal(requests.length, 9);
+});
