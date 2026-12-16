@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SWAY · Offline stereo checks</title>
+<h1 id="status" role="status">Running offline stereo checks…</h1>
+<pre id="report"></pre>
+<script type="module">
+  const status = document.querySelector('#status'), report = document.querySelector('#report');
+  const log = s => report.textContent += s + '\n';
+  const rate = 48000, frames = 18 * 19200; // 400 ms per step, aligned to 128-frame render blocks.
+  let failed = 0, total = 0;
+  function check(ok, name) {
+    total++;
+    if (!ok) failed++;
+    log((ok ? 'PASS  ' : 'FAIL  ') + name);
+  }
+
+  // Quiet tones below the limiter, then L-only and R-only windows, then silence for drums.
+  function wav(channels) {
+    const raw = new ArrayBuffer(44 + frames * channels * 2), view = new DataView(raw);
+    const tag = (i, s) => new Uint8Array(raw, i, 4).set(new TextEncoder().encode(s));
+    const u16 = (i, v) => view.setUint16(i, v, true), u32 = (i, v) => view.setUint32(i, v, true);
+    tag(0, 'RIFF'); u32(4, raw.byteLength - 8); tag(8, 'WAVE'); tag(12, 'fmt ');
+    u32(16, 16); u16(20, 1); u16(22, channels); u32(24, rate); u32(28, rate * channels * 2);
+    u16(32, channels * 2); u16(34, 16); tag(36, 'data'); u32(40, raw.byteLength - 44);
+    for (let i = 0; i < 8 * 19200; i++) {
+      const t = i / rate;
+      if (t < 2.8) u16(44 + i * channels * 2, 850 * Math.sin(2 * Math.PI * 400 * t));
+      if (channels === 2 && (t < 2.4 || t >= 2.8)) u16(46 + i * 4, 850 * Math.sin(2 * Math.PI * 650 * t));
+    }
+    return raw;
+  }
+
+  async function run(Deck, channels) {
+    log(channels === 1 ? 'Mono input → stereo output' : 'Stereo input → stereo output');
+    const ctx = new OfflineAudioContext(2, frames, rate);
+    // Redirect only context creation. Decode, transport, mixer, drum voices and rendering are real.
+    const live = window.AudioContext;
+    let deck;
+    try {
+      window.AudioContext = function () { return ctx; };
+      deck = new Deck();
+      await deck.load(wav(channels), 120);
+    } finally {
+      window.AudioContext = live;
+    }
+    if (deck._ctx !== ctx) throw Error('Not an offline graph. Aborting.');
+    check(!deck.strike('left', 1), 'No strike before playback');
+    deck.play();
+
+    const changes = [[1, .5], [0, .5], [.5, 1], [.5, 0], [.5, .5]];
+    const hits = [[9, 'left', .25], [11, 'left', 1], [13, 'right', .25], [15, 'right', 1]];
+    const at = (step, action) => ctx.suspend(step * 19200 / rate).then(() => {
+      try { action(); } finally { ctx.resume(); }
+    });
+    const events = changes.map(([depthL, depthR], i) => at(i + 1, () => deck.perform({ depthL, depthR })));
+    for (const [step, side, strength] of hits)
+      events.push(at(step, () => deck.strike(side, strength)));
+    events.push(at(17, () => {
+      deck.pause();
+      check(!deck.strike('right', 1), 'No strike after pause');
+    }));
+    const [buffer] = await Promise.all([ctx.startRendering(), ...events]);
+    const out = [buffer.getChannelData(0), buffer.getChannelData(1)];
+    const rms = (side, step, ms = 250, duration = 100) => {
+      const start = step * 19200 + ms * 48, n = duration * 48;
+      let sum = 0;
+      for (let i = start; i < start + n; i++) sum += out[side][i] ** 2;
+      return Math.sqrt(sum / n);
+    };
+    const base = [rms(0, 0), rms(1, 0)];
+    check(base.every(v => v > .001), 'Both channels audible at neutral depth');
+    changes.forEach(([l, r], i) => {
+      const db = base.map((ref, side) => 20 * Math.log10(rms(side, i + 1) / ref));
+      const target = [l, r].map(d => d === .5 ? 0 : d === 1 ? 5 : -12);
+      check(db.every((v, j) => Math.abs(v - target[j]) < .2),
+        'Depth ' + l + ' / ' + r + ' → L/R ' + db.map(v => v.toFixed(2)).join(' / ') + ' dB');
+    });
+    if (channels === 2) for (const side of [0, 1]) {
+      check(rms(side, 6 + side) > .001 && rms(1 - side, 6 + side) < 1e-6,
+        (side ? 'Right' : 'Left') + ' source stays isolated');
+    }
+    const brightness = [];
+    for (const [step, side, strength] of hits) {
+      const ch = Number(side === 'right'), hit = rms(ch, step, 0, 80);
+      const onset = out[ch].subarray(step * 19200, step * 19200 + 1440).findIndex(v => Math.abs(v) > .0001);
+      check(onset >= 0 && hit > .001 && rms(ch, step, -50, 50) < 1e-6 && rms(1 - ch, step, 0, 180) < 1e-6,
+        side + ' ' + strength + ' isolated, onset ' + (onset < 0 ? 'missing' : (onset / 48).toFixed(2) + ' ms') + ', RMS ' + hit.toFixed(5));
+      if (strength === 1) {
+        check(hit > rms(ch, step - 2, 0, 80) * 1.05, side + ' responds to strength');
+        let change = 0;
+        for (let j = step * 19200; j < step * 19200 + 3840; j++) change += (out[ch][j] - out[ch][j - 1]) ** 2;
+        brightness[ch] = change / (3840 * hit ** 2);
+      }
+    }
+    check(brightness[1] > 4 * brightness[0], 'Right snare has more high-frequency content than left kick');
+    check(rms(1, 17, 0, 160) < 1e-6, 'Paused output is silent');
+  }
+  try {
+    const { Deck } = await import('../audio.js');
+    for (const n of [1, 2]) await run(Deck, n);
+    status.textContent = (failed ? 'FAIL' : 'PASS') + ' · ' + (total - failed) + '/' + total + ' offline checks';
+  } catch (error) {
+    status.textContent = 'ERROR · offline stereo checks';
+    log(error.stack || error.message);
+  }
+</script>
+</html>

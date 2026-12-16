@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#003bff" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>SWAY — Gesture DJ</title>
+    <link rel="stylesheet" href="./sway.css" />
+    <link rel="stylesheet" href="./performance.css" />
+    <link rel="stylesheet" href="./catalog.css" />
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="0"
+      height="0"
+      style="position: absolute"
+      aria-hidden="true"
+    >
+      <defs>
+        <symbol id="logo" viewBox="0 0 725 206" preserveAspectRatio="none">
+          <g fill="currentColor" transform="translate(87 3) skewX(-20)">
+            <path
+              d="M148 65H91L95 44Q97 33 87 33Q76 33 74 45Q71 59 94 74L112 87Q141 109 133 147Q125 201 59 201Q-12 201 -2 147L1 132H59L55 153Q53 168 65 168Q75 168 77 153Q80 139 60 126L38 109Q10 88 16 53Q24 0 92 0Q159 0 150 51Z"
+            />
+            <path
+              transform="translate(13 0)"
+              d="M154 3H211L188 127H190L236 3H291L267 127H269L314 3H366L274 198H213L231 97L193 198H129Z"
+            />
+            <path
+              fill-rule="evenodd"
+              transform="translate(23 0)"
+              d="M369 3H448L429 198H371L376 166H342L330 198H276ZM355 130H382L395 45Z"
+            />
+            <path transform="translate(34 0)" d="M450 3H513L505 78L542 3H604L516 128L499 198H440L459 124Z" />
+          </g>
+        </symbol>
+        <symbol id="mark" viewBox="0 0 46 30">
+          <g fill="none" stroke="currentColor" stroke-width="2.7">
+            <ellipse cx="10" cy="15" rx="5.8" ry="13" transform="rotate(27 10 15)" />
+            <ellipse cx="19" cy="15" rx="5.8" ry="13" transform="rotate(27 19 15)" />
+            <ellipse cx="28" cy="15" rx="5.8" ry="13" transform="rotate(27 28 15)" />
+            <ellipse cx="37" cy="15" rx="5.8" ry="13" transform="rotate(27 37 15)" />
+          </g>
+        </symbol>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 20 20 4M5 4h15v15" /></symbol>
+        <symbol id="upload" viewBox="0 0 24 24"><path d="M4 15v5h16v-5M12 16V3M6 9l6-6 6 6" /></symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></symbol>
+        <symbol id="play" viewBox="0 0 24 24">
+          <path fill="currentColor" stroke="none" d="M5 2 22 12 5 22Z" />
+        </symbol>
+        <symbol id="pause" viewBox="0 0 24 24">
+          <path fill="currentColor" stroke="none" d="M4 3h6v18H4zM14 3h6v18h-6z" />
+        </symbol>
+        <symbol id="skip" viewBox="0 0 24 24">
+          <path fill="currentColor" stroke="none" d="M3 4 17 12 3 20ZM17 4h3v16h-3z" />
+        </symbol>
+        <symbol id="list" viewBox="0 0 24 24">
+          <path d="M2 5h20M2 11h20M2 17h11" />
+          <path fill="currentColor" stroke="none" d="M17 14 23 18 17 22Z" />
+        </symbol>
+        <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" /></symbol>
+        <symbol id="camera" viewBox="0 0 24 24">
+          <rect x="2" y="5" width="13" height="14" rx="2" />
+          <path d="m15 10 7-4v12l-7-4" />
+        </symbol>
+        <symbol id="vol" viewBox="0 0 24 24">
+          <path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 5q6 7 0 14" />
+        </symbol>
+        <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6" /></symbol>
+        <symbol id="hand" viewBox="0 0 24 24">
+          <path
+            d="M7 14V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-7a1.5 1.5 0 0 1 3 0v8-5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-13 4l-4-6q-.2-4 3-1l2 2z"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <main id="deck">
+      <div id="cover">
+        <canvas id="sleeve" aria-hidden="true"></canvas>
+        <div id="backup" hidden><i></i></div>
+        <div class="intro">
+          <h1>
+            <svg role="img" aria-label="SWAY"><use href="#logo" /></svg>
+          </h1>
+          <p>Mix music with your hands.</p>
+          <div class="actions">
+            <button class="solid" id="start">
+              Start mixing <svg><use href="#arrow" /></svg>
+            </button>
+            <button class="under import">
+              Import audio<svg><use href="#upload" /></svg>
+            </button>
+          </div>
+        </div>
+        <div
+          id="record"
+          role="group"
+          aria-label="Drag sideways or use the previous and next buttons to switch tracks"
+        ></div>
+        <div id="switch">
+          <button class="prev" aria-label="Previous disc">←</button><span>Drag to switch</span
+          ><button class="next" aria-label="Next disc">→</button>
+        </div>
+      </div>
+      <div id="performance" hidden>
+        <canvas
+          id="stage"
+          aria-label="Play surface. Drag down to close the filter. Flick left or right to scratch."
+        ></canvas>
+        <div id="banks"></div>
+        <div id="nowFX"></div>
+        <div class="ruler">
+          <label
+            >Filter <input type="range" min="0" max="100" value="100" id="open" /><output for="open"
+              >100</output
+            ></label
+          >
+          <button id="fuse" title="Bring both palms together or hold F" aria-label="Fusion">
+            <svg viewBox="0 0 32 20">
+              <circle cx="10" cy="10" r="8" />
+              <circle cx="22" cy="10" r="8" /></svg
+            >Fuse<kbd>F</kbd>
+          </button>
+          <button id="reset">Reset FX</button>
+          <label
+            >Echo <input type="range" min="-100" max="100" value="0" id="turn" /><output for="turn"
+              >0</output
+            ></label
+          >
+        </div>
+        <div id="cameraPreview" hidden>
+          <video id="feed" muted playsinline></video><canvas id="bones"></canvas>
+          <output id="toneReadout" hidden></output><span></span>
+        </div>
+        <div id="tip">Drag down to filter · Flick sideways to scratch</div>
+      </div>
+      <header>
+        <div class="brand">
+          <svg><use href="#mark" /></svg><span>Gesture DJ</span>
+        </div>
+        <button id="back" hidden title="Back to decks" aria-label="Back to decks">
+          <svg><use href="#logo" /></svg><span>← Decks</span>
+        </button>
+        <div class="headerActions">
+          <button
+            id="follow"
+            hidden
+            aria-label="Follow my movement"
+            aria-pressed="true"
+            title="Draw a wave, roll your wrist or play a beat"
+          >
+            <svg viewBox="0 0 26 24"><path d="M2 12h2M7 8v8m4-13v18m4-15v12m4-9v6m4-4v2" /></svg>
+            <span>Flow</span>
+          </button>
+          <button id="cam" hidden aria-pressed="false" aria-label="Enable camera">
+            <svg><use href="#camera" /></svg><span>Enable camera</span>
+          </button>
+          <button
+            id="pads"
+            hidden
+            aria-pressed="true"
+            aria-label="Show or hide pads"
+            title="Show or hide pads (B)"
+          >
+            <svg viewBox="0 0 24 24">
+              <rect x="3" y="3" width="7" height="7" rx="1.4" />
+              <rect x="14" y="3" width="7" height="7" rx="1.4" />
+              <rect x="3" y="14" width="7" height="7" rx="1.4" />
+              <rect x="14" y="14" width="7" height="7" rx="1.4" /></svg
+            ><span>Pads</span>
+          </button>
+          <button id="colors" aria-label="Colors" hidden><i></i><span>Colors</span></button>
+          <button id="guide" aria-label="How to play">
+            <svg><use href="#hand" /></svg><span>How to play</span>
+          </button>
+          <button id="full" aria-label="Toggle fullscreen" title="Fullscreen">
+            <svg><use href="#expand" /></svg>
+          </button>
+        </div>
+      </header>
+      <section id="catalog" hidden aria-label="Music library">
+        <nav aria-label="Library">
+          <button id="libBrand" title="Return to deck" aria-label="Back to deck">
+            <svg><use href="#mark" /></svg>Library
+          </button>
+          <div class="views">
+            <button id="discs" aria-pressed="true">Discs</button>
+            <button id="indexView" aria-pressed="false">Index</button>
+          </div>
+          <div class="libActions">
+            <button class="import" aria-label="Import audio">
+              <svg><use href="#upload" /></svg><span>Import audio</span>
+            </button>
+            <button id="leave" title="Close library" aria-label="Close library">
+              <svg><use href="#close" /></svg>
+            </button>
+          </div>
+        </nav>
+        <div id="carousel">
+          <div id="rack" role="group" aria-label="Drag or scroll to browse albums"></div>
+          <button id="less" aria-label="Back to discs">← Discs</button>
+          <div class="release">
+            <div class="serial">
+              <span id="issue"><span id="setName"></span><span id="ordinal"></span></span
+              ><a id="credit" hidden rel="noopener noreferrer" target="_blank">Source ↗</a>
+            </div>
+            <h2 id="songTitle" aria-live="polite"></h2>
+            <div id="byline"></div>
+            <div class="spec"><span id="speed"></span><span id="length"></span></div>
+            <button id="chooseCover" hidden>Change artwork ↗</button>
+          </div>
+          <div id="browse">
+            <button id="browseBack" aria-label="Previous disc in library">←</button>
+            <span>Drag or scroll</span>
+            <button id="browseNext" aria-label="Next disc in library">→</button>
+          </div>
+        </div>
+        <div id="contents" hidden>
+          <div id="picker">
+            <label
+              ><svg viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="8" cy="8" r="6" />
+                <path d="m13 13 5 5" /></svg
+              ><input
+                type="search"
+                id="query"
+                autocomplete="off"
+                placeholder="Search tracks or artists"
+                aria-label="Search tracks or artists"
+            /><span id="matches"></span></label>
+            <div id="names"></div>
+          </div>
+          <div id="gallery">
+            <div id="prints" aria-hidden="true"></div>
+            <button id="focusedArt" aria-label="View selected disc"></button>
+          </div>
+          <div id="playlistBar">
+            <div id="playlistTabs" role="group" aria-label="Playlists"></div>
+            <button id="editList" type="button" aria-label="Edit playlist" title="Edit playlist" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg>
+            </button>
+            <button id="newList" type="button" aria-label="New playlist" title="New playlist">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
+              <span>New playlist</span>
+            </button>
+          </div>
+        </div>
+        <div class="listen">
+          <label id="layout" title="Cover layout">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 1h7v7H1zM12 1h7v7h-7zM1 12h7v7H1zM12 12h7v7h-7z"/></svg>
+            <span>Grid</span>
+            <svg viewBox="0 0 12 7" aria-hidden="true"><path d="m1 1 5 5 5-5"/></svg>
+            <select aria-label="Cover layout" id="arrangements"></select>
+          </label>
+          <button id="sample">
+            <svg><use href="#play" /></svg><span>Play</span>
+          </button>
+          <button id="take">
+            Mix <svg><use href="#arrow" /></svg>
+          </button>
+        </div>
+      </section>
+      <input type="file" accept="image/png,image/jpeg,image/webp" hidden id="coverFile" />
+    </main>
+    <dialog id="listEditor" aria-labelledby="editorTitle">
+      <form id="playlistForm">
+        <div class="listHeading">
+          <h2 id="editorTitle">New playlist</h2>
+          <button type="button" aria-label="Cancel" id="cancelList"><svg><use href="#close" /></svg></button>
+        </div>
+        <input id="listName" aria-label="Playlist name" placeholder="Playlist name" autocomplete="off" maxlength="48" required autofocus />
+        <div class="listSearch">
+          <input type="search" id="findTrack" aria-label="Find a song" placeholder="Find a song or artist" autocomplete="off" />
+          <span id="pickedCount" aria-live="polite"></span>
+        </div>
+        <div id="listTracks" role="group" aria-label="Choose tracks"></div>
+        <p id="listNotice" hidden role="status"></p>
+        <div class="listActions">
+          <button id="deleteList" type="button" hidden>Delete playlist</button>
+          <button id="saveList" type="submit">Create playlist</button>
+        </div>
+      </form>
+    </dialog>
+    <footer>
+      <div class="transport">
+        <button class="prev" aria-label="Previous track">
+          <svg><use href="#skip" /></svg>
+        </button>
+        <button id="playToggle" aria-label="Play">
+          <svg><use href="#play" /></svg>
+        </button>
+        <button class="next" aria-label="Next track">
+          <svg><use href="#skip" /></svg>
+        </button>
+      </div>
+      <button id="info" aria-label="Open music library">
+        <span id="trackname">Prism Rush</span><span id="meta">128 BPM</span>
+      </button>
+      <div class="wave">
+        <span id="elapsed">0:00</span>
+        <div>
+          <canvas id="signal"></canvas
+          ><input type="range" min="0" max="1000" step="1" value="0" id="seek" aria-label="Seek in track" />
+        </div>
+        <span id="duration">0:38</span>
+      </div>
+      <div class="vol">
+        <button id="muteToggle" aria-label="Mute">
+          <svg><use href="#vol" /></svg></button
+        ><input id="volume" type="range" min="0" max="100" value="72" aria-label="Volume" />
+      </div>
+      <button id="tracks">
+        <svg><use href="#list" /></svg>Library<span id="num"></span>
+      </button>
+    </footer>
+    <dialog id="drawer" aria-labelledby="title">
+      <div class="sheet">
+        <div class="sheetHead">
+          <h2 id="title"></h2>
+          <button id="closeDialog" aria-label="Close">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+        <section id="swatches" hidden>
+          <button id="auto">Match track <span></span></button>
+          <div id="paletteOptions"></div>
+          <div class="side">
+            <h3>Fine-tune</h3>
+            <button id="resetColor">Restore palette</button>
+          </div>
+          <div id="single"></div>
+        </section>
+        <section id="help" hidden>
+          <div class="tabs">
+            <button id="handHelp">Hands</button><button id="mouseHelp">Mouse / Touch</button>
+          </div>
+          <div id="handMotion">
+            <h3>Find your center</h3>
+            <p>
+              Hold your palm on the middle line for the original tone. Lift to brighten the song or lower
+              to warm it up. With two hands, the right hand sets the tone. Each hand controls its own
+              channel as you move closer or farther away.
+            </p>
+            <h3>Wave &amp; roll</h3>
+            <p>
+              Lift and lower your hand once. The sound bends as you move, even straight up and down.
+              Try a single wrist roll or a ripple through your fingers. Bigger moves bend further.
+            </p>
+            <button id="accompany" aria-pressed="true">Auto accompaniment <span></span></button>
+            <button id="fingerPads" aria-pressed="true">Finger &amp; fist FX in Flow <span></span></button>
+          </div>
+          <div id="instructions"></div>
+          <p id="privacy"></p>
+          <button id="gotIt" class="solid">
+            Got it <svg><use href="#arrow" /></svg>
+          </button>
+        </section>
+      </div>
+    </dialog>
+    <input type="file" id="pick" accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg" multiple hidden />
+    <div id="drop" hidden>Drop your music</div>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

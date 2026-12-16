@@ -1,0 +1,57 @@
+# SWAY
+
+Play a song with your hands, keyboard or on-screen pads. Try 39 included tracks or import your own audio. SWAY runs locally without an account or Apple Music connection.
+
+[中文演奏指南](演奏指南.md) · [Music and cover credits](music/crate/SOURCES.md) · [Visual research](RESEARCH.md)
+
+## First mix
+
+Use desktop Chrome with WebGL 2 and headphones. On macOS, double-click **Open SWAY.command** or run `python3 serve.py` here. Keep Terminal open and press Control-C to stop.
+
+Choose **Start mixing**. Tap **S** for kick and **K** for snare as the song plays. Hold **Q + W** to bend the echo rings with the wave. Release Q to leave just the echo.
+
+## Library
+
+Open **Library** in the footer. In **Discs**, scroll or swipe and let the records coast into place. Click the focused disc for details. In **Index**, search by song or artist, browse the left-hand list or pick a cover in the animated gallery. **Play** starts listening. **Mix** opens the stage.
+
+In **Index**, choose **First Press** for the original nine tracks, or pick **House**, **Breaks**, **Synthwave**, **Lo-fi**, **Jazz** or **Ambient** for five instrumental tracks each. Scroll the playlist names horizontally on smaller screens. Switch the cover arrangement using the **Grid** menu next to **Play**.
+
+Select **+ New playlist**, give it a name and tick songs in playback order. Use the pencil to rename it, change its tracks or delete it. Switching playlists changes the browser view while the current queue keeps playing. **Play** or **Mix** switches the queue to the selected playlist, which repeats after the last song. Choose **All** to return to the complete collection.
+
+Playlist names and track references are saved in this browser for this site. For imported files, SWAY remembers the filename, size and modification time so it can match them again after a reload. Reimport the same files to hear those songs.
+
+Drop files or choose **Import audio**. SWAY reads embedded JPEG and PNG covers in MP3, M4A and FLAC files. Choose another cover in the imported song’s details. Imports and cover changes last until reload or close. Playback depends on browser codec support.
+
+## Camera controls
+
+Play a track and choose **Enable camera**. Start with your hands on either side of the mirrored preview. Keep wrists and fingertips visible.
+
+- **Tone** — The dashed line in the camera view is neutral. Above it, the highs brighten by up to 3 dB. Below it, they soften by up to 6 dB. The middle 8% stays neutral. A single hand controls tone. When both hands are present, use the right hand.
+- **Wave** — In Flow, lift your hand once and ease it back down. The bend follows your first movement, even straight up and down. Try dipping first, or make the return slower than the lift. Larger gestures bend the track further, within a semitone. Move sideways to steer the particle crest. Pause to release.
+- **Roll** — Keep your arm still and turn your wrist once and back, or ripple three or four fingers together. Try it palm-on or sideways. The label changes when the motion is recognized. If the fingertips overlap, turn slightly toward the camera. You can still play a chord or drum hit with the other hand.
+
+- **Stereo** — Move closer to raise that channel, back to lower it. Push quickly for a left kick or right snare. Pull back between hits. To reset the palm-size baseline, leave the frame for half a second.
+- **Auto accompaniment** — Slide an open palm horizontally at the same height for about half a second. The five ticks correspond to notes from low to high (*Glide*). SWAY skips the added note if the key is unclear. Repeated vertical bounces cue light percussion (*Pulse* or *Rush*) on the track’s beat. Movement BPM appears once the rhythm is steady. Switch off **How to play → Hands → Auto accompaniment** to keep just the record and your effects. Toggle **Flow** off for manual play.
+- **Effects** — Pinch on the right to soften highs and flood the stage with color. Pinch on the left for volume or hold an open palm at a tilt for echo. Move sideways to stretch the wave. Flick the right palm sideways to scratch. Bring palms or index fingertips together to fuse the visuals.
+
+## Fingers, pads and shortcuts
+
+In **Flow**, hold one to three fingers or a fist still for about half a second. A ring in the preview fills before the pad starts. Open your hand to release, then make a fresh pose after a wave. For free movement, turn off **How to play → Hands → Finger & fist FX in Flow**. The switch lasts until reload. **Manual**, keys and on-screen pads keep their quick response. The keys below run from thumb to pinky.
+
+- **Left** — Q low cut, W dub echo, E flanger, R reverb, T drive. A or a fist freezes an echo.
+- **Right** — Y bass, U ¼-beat roll, I ⅛-beat roll, O gate, P reverse. L or a fist rolls half a beat.
+
+Hold keys or tap pads to latch. **F** fuses, **B** toggles pads. Double-click a **Depth** slider to center its channel. Drag vertically for filter or flick sideways to scratch. **Space** plays or pauses. **← / →** change songs.
+
+Choose **Synesthesia** and listen for the wings opening on a beat. Switch to **After Hours** for the moving skyline or **Undertow** for waves. Press **S** or **K** to launch sparks from either side. **Colors** follows the track or lets you set five individual colors.
+
+Each record pairs one of nine WebGL particle forms with a palette. Imports use their audio envelope, duration, tempo and palette to generate a repeatable variation. A 16-band pass reads the track before the effects rack. Changes in the spectrum shape the particles and trigger four kinds of movement. Live pads, scratches and hand gestures have separate emitters and bend the underlying form. Mute silences the output while the track stays in motion.
+
+## How it works
+
+- Audio, covers and camera frames stay on device. Leaving the stage or hiding the tab stops the camera.
+- [MediaPipe](vendor/NOTICES.md) tracks landmarks. [Flow](motion.js) classifies palm motion by comparing trajectories with synthetic examples using five nearest neighbors. [Wave and Roll](wave.js) respond to the first movement of the palm, wrist or fingertips. Ongoing waves can also use a local trajectory classifier to refine the center and visual rate. [Intent](intent.js) checks each hand independently before triggering pads. These classifiers do not infer emotion. [Accompaniment](accompany.js) follows estimated key and beat.
+- The library combines [three original tracks](music/synth.py), [six CC0 recordings](music/crate/SOURCES.md) and 30 more tracks from the [day](music/day/tracks.js) and [night](music/night/tracks.js) sets. John Oestmann’s *airstream_crater* uses the artist’s album art. See [original prints](music/art/) and [day and night covers](music/prints/).
+- [Three.js license](vendor/three/LICENSE) · [Color reference](https://xhslink.com/o/9rsKVVGZRI7) · [Gesture reference by MULT, featuring Terezia](https://xhslink.com/o/A9iyzvMCle2)
+
+Deploy over HTTPS with WebAssembly MIME support. Run `node --test tests/*.test.mjs` with Node 24. Open [the offline stereo test](tests/wave-audio.html) on the local server to check pitch, channel separation and release without speaker output. Synthetic tests do not measure real-world tracking accuracy.
