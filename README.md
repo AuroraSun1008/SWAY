@@ -22,6 +22,16 @@ Playlist names and track references are saved in this browser for this site. For
 
 Drop files or choose **Import audio**. SWAY reads embedded JPEG and PNG covers in MP3, M4A and FLAC files. Choose another cover in the imported song’s details. Imports and cover changes last until reload or close. Playback depends on browser codec support.
 
+## Gesture modes
+
+Choose **Start mixing → Gestures**. **Flow** keeps the original controls. Switch to **Scratch** and press **Done** to play the platter. Open a palm on the left of the mirrored frame for 120 ms. Push up to play forward, pull down for reverse, stop to hold and close or remove your hand to release. On the right, pinch thumb and index and slide left to cut the output, right to reopen. Unpinch to restore the level.
+
+Hold **Z**, **X** or **C** to pull, push or cut. Use **1–4** or the four cue pads to set or jump to a point in the current track. Hold a pad or use **Shift + number** to clear it. Cue positions are per track for this session.
+
+To teach SWAY a movement, enable the camera in **Gestures**, choose an effect and tap **Record gesture**. When REC appears after two seconds, hold a pose or make one distinct movement in 1.8 seconds. Start side is where your hand enters the mirrored preview. Test the match, optionally name it, then **Save gesture → Done**. A saved mapping activates **Custom**, which isolates your moves from Flow. You can change effects or delete mappings in **My gestures**.
+
+Sustained pads follow a held pose. Motion matches give a 280 ms accent. Drums and cues fire once per match. Cue tests only show a match so you can preview without moving the playhead. Up to 12 named mappings with normalized pose or path features stay in this browser. No video is saved. Clearing site data removes mappings.
+
 ## Camera controls
 
 Play a track and choose **Enable camera**. Start with your hands on either side of the mirrored preview. Keep wrists and fingertips visible.

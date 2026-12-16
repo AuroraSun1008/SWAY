@@ -134,6 +134,7 @@ const percussion = [
 
 export function controls(root, active, onChange, onStrike) {
   let sensing = [null, null],
+    mapped = [],
     join = 0;
   // One ordered collection for keys and pointers, including simultaneous touches.
   const held = new Map(),
@@ -153,6 +154,7 @@ export function controls(root, active, onChange, onStrike) {
   let lastAmount, lastFused;
   function render() {
     const notes = banks.map((_, i) => latch[i].reduce(layer, played(sensing[i])));
+    for (const { bank, pose } of mapped) notes[bank] = layer(notes[bank], pose);
     let fusion = latch[2].length ? 1 : join;
     for (const input of held.values()) {
       if (input.bank === 2) fusion = 1;
@@ -332,6 +334,7 @@ export function controls(root, active, onChange, onStrike) {
     latch.fill([]);
     manual.fill(null);
     join = 0;
+    mapped = [];
     sensing = [null, null];
     render();
   };
@@ -371,7 +374,8 @@ export function controls(root, active, onChange, onStrike) {
   return {
     clear,
     strike,
-    sense(pair, amount) {
+    sense(pair, amount, assignments = []) {
+      mapped = assignments;
       sensing = pair;
       join = amount;
       render();

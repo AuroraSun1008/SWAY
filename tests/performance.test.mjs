@@ -202,3 +202,19 @@ test('Camera and pads share the same highlight, summary, depth and idle state', 
   assert.equal(h.state.pair[0].active, false);
   assert.equal(h.nodes['#nowFX'].textContent, '');
 });
+
+test('Custom pads layer with held keys, release independently and clear on reset', (t) => {
+  const h = setup(t);
+  const fx = [{bank: 0, pose: 'ring'}, {bank: 1, pose: 'index'}];
+  h.key('W');
+  h.controller.sense([null, null], 0, fx);
+  assert.deepEqual(h.state.left,['ring','index']);
+  assert.deepEqual(h.state.right,['index']);
+  assert.equal(h.pads.R.pressed,'true');
+  h.controller.sense([null, null], 0);
+  assert.deepEqual(h.state.left,['index']);
+  assert.deepEqual(h.state.right,[]);
+  h.controller.sense([null, null], 0, fx);
+  h.controller.clear();
+  assert.equal(h.nodes['#nowFX'].textContent,'');
+});

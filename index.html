@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="./sway.css" />
     <link rel="stylesheet" href="./performance.css" />
     <link rel="stylesheet" href="./catalog.css" />
+    <link rel="stylesheet" href="./gesture-studio.css" />
   </head>
   <body>
     <svg
@@ -110,6 +111,19 @@
           aria-label="Play surface. Drag down to close the filter. Flick left or right to scratch."
         ></canvas>
         <div id="banks"></div>
+        <div id="scratchPanel" hidden>
+          <div id="scratchKeys" role="group" aria-label="Hold to scratch or cut">
+            <button data-scratch="back" aria-pressed="false">Pull <kbd>Z</kbd></button>
+            <button data-scratch="forward" aria-pressed="false">Push <kbd>X</kbd></button>
+            <button data-scratch="cut" aria-pressed="false">Cut <kbd>C</kbd></button>
+          </div>
+          <div id="hotCues" role="group" aria-label="Hot cues">
+            <button data-cue="0"><b>1</b><span>+</span></button>
+            <button data-cue="1"><b>2</b><span>+</span></button>
+            <button data-cue="2"><b>3</b><span>+</span></button>
+            <button data-cue="3"><b>4</b><span>+</span></button>
+          </div>
+        </div>
         <div id="nowFX"></div>
         <div class="ruler">
           <label
@@ -142,6 +156,12 @@
         </div>
         <button id="back" hidden title="Back to decks" aria-label="Back to decks">
           <svg><use href="#logo" /></svg><span>← Decks</span>
+        </button>
+        <button id="gestures" hidden aria-haspopup="dialog" aria-label="Gestures">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 17C4 3 15 3 15 9c0 5-9 10-7 3s10-3 12-7"/>
+            <circle cx="4" cy="18" r="2" /><circle cx="20" cy="5" r="2" />
+          </svg>Gestures<span hidden></span>
         </button>
         <div class="headerActions">
           <button
@@ -315,6 +335,45 @@
         <svg><use href="#list" /></svg>Library<span id="num"></span>
       </button>
     </footer>
+    <dialog id="studio" aria-labelledby="studioTitle">
+      <div class="studioHead">
+        <h2 id="studioTitle">Gestures</h2>
+        <button id="studioDone">Done <svg viewBox="0 0 20 20"><path d="M3 10l5 5 9-10"/></svg></button>
+      </div>
+      <div class="studioBody">
+        <div class="studioModes" role="group" aria-label="Performance mode">
+          <button data-mode="flow">Flow</button>
+          <button data-mode="scratch">Scratch</button>
+          <button data-mode="custom">Custom</button>
+        </div>
+        <p id="modeHint"></p>
+        <div class="studioView">
+          <canvas id="studioCam" hidden></canvas>
+          <svg id="studioArt" viewBox="0 0 480 160" aria-hidden="true" preserveAspectRatio="xMidYMid slice"></svg>
+          <output id="studioSignal" hidden></output>
+          <span id="studioCount" hidden></span>
+          <div id="studioMeter"></div>
+          <button id="studioCamera"><svg><use href="#camera" /></svg><span>Enable camera</span></button>
+        </div>
+        <h3>Map a gesture</h3>
+        <div class="studioInputs">
+          <label>Gesture
+            <select id="captureType"><option value="auto">Auto</option><option value="motion">Motion</option><option value="pose">Pose</option></select>
+          </label>
+          <label>Effect<select id="targetFX"></select></label>
+          <label>Start side<select id="targetSide"><option value="either">Either</option><option value="left">Left</option><option value="right">Right</option></select></label>
+        </div>
+        <p id="studioTip" role="status"></p>
+        <input id="gestureName" maxlength="28" aria-label="Gesture name" placeholder="Name this move (optional)" hidden />
+        <div class="studioButtons">
+          <button id="studioRec" disabled>Record gesture</button>
+          <button id="studioSave" hidden>Save gesture</button>
+        </div>
+        <h3 id="mappedTitle" hidden>My gestures</h3>
+        <div id="mappings"></div>
+        <p id="studioPrivacy">Only movement patterns are saved in this browser. No photos or video.</p>
+      </div>
+    </dialog>
     <dialog id="drawer" aria-labelledby="title">
       <div class="sheet">
         <div class="sheetHead">

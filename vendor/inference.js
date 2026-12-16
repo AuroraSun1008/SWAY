@@ -7,7 +7,8 @@ self.onmessage = async ({ data }) => {
       detector = await createDetector();
       self.postMessage({ ready: true });
     } else {
-      const result = detector.detectForVideo(data.frame, data.now);
+      const frame = data.frame ?? new ImageData(data.pixels, data.width, data.height);
+      const result = detector.detectForVideo(frame, data.now);
       self.postMessage({ landmarks: result.landmarks });
     }
   } catch (error) {

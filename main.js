@@ -7,6 +7,12 @@ import { day } from './music/day/tracks.js';
 import { printURL } from './covers.js';
 import { readArtwork } from './artwork.js';
 import { catalog } from './catalog.js';
+import { gestureStudio } from './gesture-studio.js';
+import { makeGestureMatcher } from './custom-gestures.js';
+import { actions } from './gesture-library.js';
+import { makeScratchDeck } from './dj-deck.js';
+import { bindScratchKeys } from './scratch-keys.js';
+import { bindCues } from './hot-cues.js';
 import { makeExpression } from './expression.js';
 import { banks, controls, fingers, icon, tips } from './performance.js';
 import { Deck } from './audio.js';
@@ -64,6 +70,10 @@ library.forEach((track, i) => {
 });
 let theme = deckTheme(library[0].paper);
 const expression = makeExpression();
+const platter = makeScratchDeck(), matchCustom = makeGestureMatcher();
+let studio, resetKeys, cues;
+const available = () => live && !drawer.open && !studio?.open && !browsing;
+const scratchEnabled = () => available() && !incoming && studio.mode === 'scratch';
 let browsing = false,
   browserView,
   following = true,
@@ -134,7 +144,10 @@ function setIcon(button, name, label) {
 function sync() {
   setIcon($('#playToggle'), deck.playing ? 'pause' : 'play', deck.playing ? 'Pause' : 'Play');
   $('#playToggle').classList.toggle('working', incoming);
-  if (!deck.playing) releaseCameraFX();
+  if (!deck.playing || incoming) {
+    resetPlatter();
+    releaseCameraFX();
+  }
   browserView?.sync();
 }
 let handTones = [];
@@ -232,6 +245,7 @@ async function loadSong(index, play, direction = 1) {
       if (live && !browsing) discTransition();
     }
     active = index;
+    cues.track(track);
     fx.drums.fill(null);
     clearTimeout(scratchTimer);
     fx.scratch = 0;
@@ -353,7 +367,10 @@ function timeline() {
   $('#seek').setAttribute('aria-valuetext', clock(pos) + ' of ' + clock(Math.round(deck.duration)));
 }
 function modal(id, title) {
-  if (live && sensed) releaseCameraFX();
+  if (live) {
+    resetPlatter();
+    releaseCameraFX();
+  }
   for (const section of all('#drawer section')) section.hidden = section.id !== id;
   drawer.classList.toggle('colorPicker', id === 'swatches');
   $('#title').textContent = title;
@@ -366,6 +383,18 @@ drawer.addEventListener('click', (e) => {
   if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close();
 });
 const movements = [
+  [
+    'M6 25Q8 6 24 7T42 21Q42 35 24 41T6 25 M17 24a7 7 0 1 1 14 0a7 7 0 1 1-14 0',
+    'Scratch mode',
+    'Choose Gestures → Scratch. Open a palm on the left of the preview. Hold still to stop, push up or pull down to scratch. Close to resume. Pinch on the right and slide left to cut, right to open. Release to restore the level.',
+    'Choose Gestures → Scratch. Hold Z to pull, X to push and C to cut. Tap a cue or press 1–4 to mark this moment. Tap again to jump back. Hold a cue or use Shift + its number to clear it. Cues last for this session.',
+  ],
+  [
+    'M5 32C7 8 32 1 32 13S9 35 14 21S35 25 42 9 M36 33H46M41 28V38',
+    'Your gestures',
+    'Open Gestures, choose an effect and enable the camera. Record one hand for a pose or a single motion. Test, save, then tap Done. Custom plays only your mappings. Select Flow for the original controls.',
+    'In Gestures you can change a saved effect or remove a mapping. Hand patterns stay in this browser. A camera is required for recording and recognition.',
+  ],
   [
     'M3 24h5m5-9v18m7-25v32m7-27v22m7-16v10m7-7v4',
     'Flow',
@@ -597,7 +626,7 @@ let sensorTimer,
   sensed = false;
 const controller = controls(
   $('#performance'),
-  () => live && !drawer.open && !browsing,
+  available,
   (state) => {
     fx.live = state;
     deck.perform(state);
@@ -613,6 +642,12 @@ const controller = controls(
   }
 );
 function updateFlow(note) {
+  if (studio && studio.mode !== 'flow') {
+    flowText = studio.mode === 'scratch' ? 'Scratch' : 'Custom';
+    $('#follow span').textContent = flowText;
+    $('#follow').title = 'Return to Flow';
+    return;
+  }
   const label = !following
     ? 'Manual'
     : !note
@@ -635,6 +670,8 @@ function updateFlow(note) {
       : 'Flow · draw a wave or roll your wrist. Switch to manual';
 }
 function resetFlow() {
+  matchCustom.reset();
+  platter.reset();
   expression.reset();
   $('#toneReadout').hidden = true;
   deck.shade(0);
@@ -645,6 +682,11 @@ function resetFlow() {
   updateFlow(null);
 }
 $('#follow').onclick = () => {
+  if (studio.mode !== 'flow') {
+    studio.choose('flow');
+    tip('Flow · Original hand controls');
+    return;
+  }
   following = !following;
   $('#follow').setAttribute('aria-pressed', String(following));
   releaseCameraFX();
@@ -657,6 +699,7 @@ $('#follow').onclick = () => {
   );
 };
 function resetFX() {
+  resetPlatter();
   resetFlow();
   clearTimeout(sensorTimer);
   sensed = false;
@@ -670,7 +713,6 @@ function resetFX() {
 $('#open').oninput = (e) => applyFX(+e.target.value / 100, fx.turn);
 $('#turn').oninput = (e) => applyFX(fx.open, (100 + +e.target.value) / 200);
 $('#reset').onclick = resetFX;
-resetFX();
 window.addEventListener('blur', () => {
   if (live) resetFX();
 });
@@ -685,6 +727,7 @@ function coords(e) {
 }
 pad.onpointerdown = (e) => {
   pad.setPointerCapture(e.pointerId);
+  resetPlatter();
   releaseCameraFX();
   hover = { ...coords(e), mode: null };
   hover.start = { ...hover };
@@ -756,11 +799,12 @@ function drawTone(w, h, hand, db) {
   trace.fill();
   trace.restore();
 }
-function preview(hands, state) {
+function preview(hands, state, feedback) {
   const w = feed.videoWidth,
     h = feed.videoHeight;
   if (!w || !h) return;
   if (bones.width !== w || bones.height !== h) {
+    cameraBox.style.setProperty('--feed-aspect', w / h);
     bones.width = w;
     bones.height = h;
   }
@@ -802,16 +846,45 @@ function preview(hands, state) {
       trace.stroke();
     }
   }
-  const label = hands.length
+  const label = feedback || (hands.length
     ? hands
         .map((h) => {
           const pose = h.pose === 'chord' ? h.fingers.length + ' notes' : h.pose;
           return h.side[0].toUpperCase() + ' ' + (h.pending ? 'hold ' + h.pending : pose);
         })
         .join(' · ')
-    : 'Show your hands';
+    : 'Show your hands');
   const caption = $('#cameraPreview span');
   if (caption.textContent !== label) caption.textContent = label;
+}
+// Platter and fader are independent. The camera watchdog must not release a
+// held key, nor should a key-up release a palm that is still on the deck.
+let keyDeck = { speed: null, cut: false }, airDeck = { speed: null, level: 1 };
+function applyPlatter() {
+  const speed = keyDeck.speed ?? airDeck.speed;
+  handLevel = keyDeck.cut ? 0 : airDeck.level;
+  deck.setFX({ volume: fx.volume * handLevel });
+  if (speed == null || !deck.playing || incoming) stopScratch();
+  else {
+    scratch(speed);
+    clearTimeout(scratchTimer);
+  }
+}
+function resetPlatter() {
+  resetKeys?.();
+  keyDeck = { speed: null, cut: false };
+  airDeck = { speed: null, level: 1 };
+  if (studio?.mode === 'scratch' && !hover) applyPlatter();
+}
+function playCustom({pads, drums, cue}) {
+  if (incoming || !deck.playing) return;
+  controller.sense([null,null], 0, pads);
+  if (cue != null) cues.fire(cue);
+  for (const i of drums) controller.strike(i);
+  // Stop momentary effects even if a frame never arrives after a match.
+  clearTimeout(sensorTimer);
+  sensorTimer = setTimeout(releaseCameraFX, 340);
+  sensed = true;
 }
 function releaseCameraFX() {
   clearTimeout(sensorTimer);
@@ -819,6 +892,12 @@ function releaseCameraFX() {
   if (!sensed) return;
   sensed = false;
   controller.sense([null, null], 0);
+  if (studio.mode === 'scratch' && !hover) {
+    airDeck = { speed: null, level: 1 };
+    anchors = [];
+    applyPlatter();
+    return;
+  }
   handLevel = 1;
   if (!hover) {
     stopScratch();
@@ -829,16 +908,39 @@ function releaseCameraFX() {
 function onHands(hands) {
   if (!live || cameraState !== 'on') return;
   const now = performance.now();
-  const listening = !hover && !drawer.open && !browsing && !incoming && deck.playing;
+  const aspect = feed.videoWidth / feed.videoHeight;
+  if (studio.open) {
+    preview(hands);
+    studio.frame(hands, aspect, now);
+    return;
+  }
+  const listening = !hover && available() && !incoming && deck.playing;
+  if (listening && studio.mode === 'custom') {
+    const matches = matchCustom(hands, aspect, now, studio.rows);
+    const output = actions(matches, studio.rows);
+    preview(hands, null, output.label || (hands.length ? 'Tracking · Custom' : 'Show your hand'));
+    anchors = matches.map(m=>m.hand);
+    playCustom(output);
+    return;
+  }
+  if (listening && studio.mode === 'scratch') {
+    airDeck = platter(hands, aspect, now);
+    preview(hands, null, airDeck.label === 'Hold' ? 'Hold · Move ↕' : airDeck.label);
+    anchors = hands;
+    applyPlatter();
+    clearTimeout(sensorTimer);
+    sensorTimer = setTimeout(releaseCameraFX, 290);
+    sensed = true;
+    return;
+  }
   // Edge-on turns sometimes lose one frame. Bridge at most 110 ms of a
   // solo wave, never a held pad. The audio rack also has its own timeout.
   if (!hands.length && listening && now - lastWaveAt < 110) return;
   if (!hands.length || !listening) {
     if (sensed) releaseCameraFX();
-    preview(hands);
+    preview(hands, null, !deck.playing && hands.length ? 'Press Play' : undefined);
     return;
   }
-  const aspect = feed.videoWidth / feed.videoHeight;
   const state = expression(hands, aspect, now, { following, fingerPads, accompany });
   const { playing, wave, note, hits, snapshot } = state;
   preview(playing, state);
@@ -864,6 +966,7 @@ function onHands(hands) {
 }
 function updateCamera(status) {
   cameraState = status;
+  studio.cameraStatus(status);
   $('#cam').setAttribute('aria-pressed', String(status !== 'off'));
   const msg = status === 'on' ? 'Camera on' : status === 'wait' ? 'Cancel' : 'Enable camera';
   $('#cam span').textContent = msg;
@@ -878,6 +981,7 @@ function stopCamera() {
 }
 const tracker = new Hands(feed, onHands, (error) => {
   stopCamera();
+  studio.cameraStatus('off', error.message);
   notify(error.message || 'Camera stopped. Use mouse controls.');
 });
 $('#cam').onclick = async () => {
@@ -891,6 +995,10 @@ $('#cam').onclick = async () => {
     await tracker.start();
     if (!live || cameraState !== 'wait') return;
     updateCamera('on');
+    if (studio.mode !== 'flow') {
+      if (studio.mode === 'custom') tip('Custom · Perform your saved gestures');
+      return;
+    }
     tip(
       following
         ? flowTip()
@@ -899,10 +1007,33 @@ $('#cam').onclick = async () => {
   } catch (e) {
     if (e.name !== 'AbortError' && cameraState !== 'off') {
       stopCamera();
+      studio.cameraStatus('off', e.message);
       notify(e.message);
     }
   }
 };
+studio = gestureStudio({
+  feed, bones,
+  camera: () => $('#cam').click(),
+  clear: releaseCameraFX,
+  play: playCustom,
+  modeChanged(mode) {
+    resetFX();
+    following = true;
+    $('#scratchPanel').hidden = mode !== 'scratch';
+    $('#follow').setAttribute('aria-pressed', String(mode === 'flow'));
+    $('#follow').setAttribute('aria-label', mode === 'flow' ? 'Follow my movement' : 'Return to Flow');
+    updateFlow(null);
+  },
+});
+resetKeys = bindScratchKeys($('#scratchKeys'), () => scratchEnabled() && deck.playing, (input) => {
+  keyDeck = input;
+  applyPlatter();
+});
+cues = bindCues($('#hotCues'), () => available() && !incoming && studio.mode !== 'flow', deck, notify);
+$('#gestures').addEventListener('click', resetPlatter);
+resetFX();
+studio.restore();
 function setMode(on) {
   live = on;
   clearTimeout(transitionTimer);
@@ -913,7 +1044,7 @@ function setMode(on) {
   document.body.classList.toggle('live', on);
   $('#cover').hidden = on;
   $('.brand').hidden = on;
-  for (const s of ['#performance', '#back', '#follow', '#cam', '#colors', '#pads']) $(s).hidden = !on;
+  for (const s of ['#performance', '#back', '#gestures', '#follow', '#cam', '#colors', '#pads']) $(s).hidden = !on;
   updateBrowserColor();
   if (on) {
     if (!stage) {
@@ -926,6 +1057,7 @@ function setMode(on) {
     }
     stage.colors(colorSet);
     tip(
+      studio.mode === 'custom' ? 'Custom · Enable camera for your saved gestures' :
       matchMedia('(pointer:coarse), (max-width:759px)').matches
         ? 'Tap Kick or Snare to play along'
         : 'Play drums with S + K · Press B to hide pads'
@@ -970,7 +1102,7 @@ $('#full').onclick = async () => {
 if (!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen)
   $('#full').hidden = true;
 window.addEventListener('keydown', (e) => {
-  if (browsing || drawer.open || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.defaultPrevented || studio.open || browsing || drawer.open || e.altKey || e.metaKey || e.ctrlKey) return;
   if (e.key === 'Escape' && live) {
     setMode(false);
     return;
@@ -1132,7 +1264,7 @@ function frame(t) {
   prev = t;
   const levels = browsing ? null : deck.levels();
   if (browsing) browserView.draw(t);
-  else if (live)
+  else if (live && !studio.open)
     stage.draw(
       t, fx, levels, anchors, deck.waveform(),
       (deck.time() * (library[active].bpm || 120)) / 60,
@@ -1165,6 +1297,10 @@ browserView = catalog({
   },
   onPage(open) {
     browsing = open;
+    if (open && live) {
+      resetPlatter();
+      releaseCameraFX();
+    }
     updateBrowserColor();
     if (open && live) stopCamera();
     for (const el of all('#deck > header, #cover, #performance')) el.inert = open;
