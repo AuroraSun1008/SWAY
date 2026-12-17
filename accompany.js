@@ -100,7 +100,8 @@ export function scoreTrack(buffer, bpm, flux, start, step) {
     sum += weight;
   }
   const origin = Math.hypot(x, y) > sum * .085 ? Math.atan2(y, x) * beat / tau : 0;
-  return { ...tonality(buffer), beat, origin: Math.abs(origin) < .016 ? 0 : origin };
+  const pulse = sum ? Math.hypot(x, y) / sum : 0;
+  return { ...tonality(buffer), beat, origin: Math.abs(origin) < .016 ? 0 : origin, pulse };
 }
 
 // Finite local samples with baked envelopes. If camera frames stop arriving,

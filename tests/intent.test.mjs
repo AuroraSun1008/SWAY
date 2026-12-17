@@ -33,35 +33,100 @@ const replay = (hz, trace, seconds = 4) => {
   return data;
 };
 
-test('Flow ignores fleeting fingers, combinations and fists at varied frame rates', () => {
-  for (const hz of [15, 24, 30, 60]) {
-    const data = replay(hz, (t) => hand(['index', 'chord', 'thumb', 'fist'][Math.floor(t / 0.38) % 4]));
+test('Flow rejects single-frame shapes and drifting fingers across camera rates', () => {
+  for (const hz of [10, 15, 24, 30, 60]) {
+    const data = replay(hz, (_, i) => hand(['index', 'chord', 'thumb', 'fist'][i % 4]));
     assert.ok(data.every((s) => s.hands[0].pose === 'neutral' && !s.wave));
     const drift = replay(hz, (t) => hand('index', { palmX: 0.2 + t * 0.11 }));
     assert.ok(drift.every((s) => s.hands[0].pose === 'neutral'));
   }
 });
-test('A half-second hold arms a pad, then adds new notes without interrupting the first one', () => {
-  const read = makeIntent(),
-    play = interpret();
-  function frame(t, pose) {
-    const { hands } = read([hand(pose)], aspect, t);
-    return { h: hands[0], notes: play(hands, aspect, t).left };
+
+function shape(digits, x, lift, roll = 0) {
+  const raw = joints(roll, lift, x);
+  if (!digits.includes('thumb')) {
+    raw[3] = { ...raw[0], y: raw[0].y - 0.07 };
+    raw[4] = { ...raw[0], y: raw[0].y - 0.09 };
   }
-  for (let t = 0; t < 480; t += 40) {
-    const { h, notes } = frame(t, 'index');
-    assert.deepEqual(notes, []);
-    assert.equal(h.pending, 'index');
-    assert.equal(h.progress, t / 480);
+  for (const [i, name] of ['index', 'middle', 'ring', 'pinky'].entries()) {
+    if (digits.includes(name)) continue;
+    const base = raw[5 + i * 4];
+    for (const [j, dy] of [-0.16, 0.1, 0.34].entries())
+      raw[6 + i * 4 + j] = { ...base, y: base.y + 0.15 * dy, z: (-0.15 * 0.21) / aspect };
   }
-  assert.deepEqual(frame(480, 'index').notes, ['index']);
-  for (let t = 520; t < 1000; t += 40) assert.deepEqual(frame(t, 'chord').notes, ['index']);
-  assert.deepEqual(frame(1000, 'chord').notes, ['thumb', 'index']);
-  assert.deepEqual(frame(1050, 'thumb').notes, ['thumb']);
-  assert.deepEqual(frame(1100, 'palm').notes, []);
-  for (let t = 1150; t <= 1550; t += 50) assert.deepEqual(frame(t, 'fist').notes, []);
-  assert.deepEqual(frame(1650, 'fist').notes, ['fist']);
+  return raw;
+}
+test('Flow plays on the first confirmed frame and keeps the first note through a chord change', () => {
+  for (const fps of [10, 15, 24, 30, 60]) {
+    const read = makeIntent(),
+      play = interpret(),
+      tracker = new PoseTracker();
+    let i = 0;
+    function frame(digits) {
+      const t = (i++ * 1000) / fps;
+      const h = tracker.update([shape(digits)], aspect, t)[0];
+      const { hands } = read([h], aspect, t);
+      assert.equal(hands[0].pending, undefined);
+      return { h, notes: play(hands, aspect, t)[h.side] };
+    }
+    let last = [];
+    for (const digits of [
+      ['index'],
+      ['index', 'middle'],
+      ['index'],
+      [],
+      ['index', 'middle', 'ring', 'pinky'],
+    ]) {
+      const expected = digits.length > 3 ? [] : digits.length ? digits : ['fist'];
+      const delay = expected.length > 1 ? 72 : 42;
+      const steps = Math.ceil((delay * fps) / 1000);
+      for (let j = 0; j <= steps; j++) {
+        const { h, notes } = frame(digits);
+        assert.equal(h.poseSettled, j === steps, [fps, digits, j].join('/'));
+        assert.deepEqual(notes, h.poseSettled ? expected : last, [fps, digits, j, h.pose].join('/'));
+      }
+      last = expected;
+    }
+  }
 });
+
+test('A short moving gesture suppresses new Flow pads while a stationary note stays latched', () => {
+  for (const fps of [10, 15, 24, 30, 60]) {
+    const read = makeIntent(),
+      tracker = new PoseTracker();
+    for (let i = 0; i <= fps; i++) {
+      const t = i / fps;
+      const h = tracker.update([shape(['index'], 0.21 + 0.36 * t)], aspect, t * 1000);
+      assert.deepEqual(read(h, aspect, t * 1000).hands[0].fingers, []);
+    }
+    for (let i = 1; i <= fps; i++) {
+      const t = 1 + i / fps;
+      const raw = t < 1.5 ? shape(['index'], 0.57) : shape(['index', 'middle'], 0.57 - 0.42 * (t - 1.5));
+      const h = tracker.update([raw], aspect, t * 1000);
+      const out = read(h, aspect, t * 1000);
+      if (t >= 1.4) assert.deepEqual(out.hands[0].fingers, ['index']);
+    }
+  }
+});
+
+test('Pushing a finger towards the lens cannot arm a pad at the crest of each strike', () => {
+  for (const fps of [10, 15, 24, 30, 60]) {
+    const read = makeIntent(),
+      tracker = new PoseTracker();
+    for (let i = 0; i <= fps * 2; i++) {
+      const t = i / fps;
+      const size = 1 + 0.39 * Math.sin(tau * t);
+      const raw = shape(['index']).map((p) => ({
+        x: 0.66 + (p.x - 0.66) * size,
+        y: 0.53 + (p.y - 0.53) * size,
+        z: p.z * size,
+      }));
+      const h = tracker.update([raw], aspect, t * 1000);
+      assert.deepEqual(read(h, aspect, t * 1000).hands[0].fingers, [], [fps, i].join('/'));
+    }
+  }
+});
+
 test('Continuous sweeps follow the actual hand height, speed and direction, including slow crests', () => {
   for (const hz of [15, 24, 30, 60])
     for (const f of [0.42, 0.65, 1, 1.35, 2.1]) {

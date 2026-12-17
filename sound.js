@@ -1,3 +1,5 @@
+import { createHandAudio } from './hand-audio.js';
+
 // A short-lived insert rack for one stretch of uninterrupted playback.
 // No timers drive any rhythmic effect. Oscillators, delay and gain envelopes
 // all run on the same clock as the track and its slip voices.
@@ -41,11 +43,11 @@ export function stereoFaders(ctx, input, output) {
   const split = ctx.createChannelSplitter(2);
   const merge = ctx.createChannelMerger(2);
   input.connect(stereo).connect(split);
-  const faders = {};
+  const faders = { tones: {} };
   for (const [index, side] of ['left', 'right'].entries()) {
     const fader = ctx.createGain();
     fader.gain.value = 1;
-    split.connect(fader, index);
+    faders.tones[side] = createHandAudio(ctx, split, index, fader);
     fader.connect(merge, 0, index);
     faders[side] = fader;
   }
@@ -87,7 +89,9 @@ export function drumSample(ctx, side) {
     const body = Math.sin(phase);
     let sample;
     if (kick) {
-      sample = 1.6 * body * Math.exp(-10.4 * t) + 0.72 * noise * Math.exp(-290 * t);
+      // Bring the attack up into the range of small phone speakers.
+      sample = 1.5 * body * Math.exp(-10.4 * t) + 0.72 * noise * Math.exp(-290 * t) +
+        0.46 * Math.sin(phase * 3) * Math.exp(-16 * t) + 0.34 * Math.sin(phase * 5) * Math.exp(-23 * t);
     } else {
       let snap = 0.86 * Math.exp(-14 * t);
       for (const onset of [0, 0.012, 0.026]) {

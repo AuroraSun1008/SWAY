@@ -256,6 +256,7 @@ kbd {
   margin-right: 6px;
 }
 #toneReadout {
+  white-space: pre-line;
   position: absolute;
   top: 4px;
   left: 4px;

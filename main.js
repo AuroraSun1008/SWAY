@@ -14,6 +14,7 @@ import { makeScratchDeck } from './dj-deck.js';
 import { bindScratchKeys } from './scratch-keys.js';
 import { bindCues } from './hot-cues.js';
 import { makeExpression } from './expression.js';
+import { makeConductor } from './motion.js';
 import { makeSweep, sweepOccupied } from './sweep.js';
 import { banks, controls, fingers, icon, tips } from './performance.js';
 import { Deck } from './audio.js';
@@ -72,6 +73,8 @@ library.forEach((track, i) => {
 let theme = deckTheme(library[0].paper);
 const expression = makeExpression();
 const sweep = makeSweep();
+const gestureMusic = makeConductor();
+let recentHit;
 const platter = makeScratchDeck(), matchCustom = makeGestureMatcher();
 let studio, resetKeys, cues;
 const available = () => live && !drawer.open && !studio?.open && !browsing;
@@ -400,7 +403,7 @@ const movements = [
   [
     'M3 24h5m5-9v18m7-25v32m7-27v22m7-16v10m7-7v4',
     'Flow',
-    'Move a little to sweep the tone. With Auto accompaniment on, slide an open palm steadily sideways for half a second. Its height selects one of five notes if the song has a clear key. Bounce straight up and down in time for soft percussion. Turn it off to play just the track and your effects.',
+    'Small movements sweep the tone. Auto accompaniment adds a quiet pluck or brush to match the song. Glide sideways to sustain a note or bounce for percussion. Switch it off to hear just the track and your effects.',
     'Flow follows movement on camera. Without a camera, drag across the stage, tap pads or use the keys below.',
   ],
 
@@ -419,19 +422,19 @@ const movements = [
   [
     'M4 24H11L15 10L21 37L26 14L32 33L36 24H44',
     'Grab & release',
-    'Make a fist on the right to repeat half a beat. Open to jump back into the live track. A left fist sustains the echo. Keep both hands in view to combine effects.',
+    'In Flow, close either hand for deeper bass. Open your palm to release it. In Manual, a left fist freezes the echo and a right fist loops half a beat.',
     'Hold L to loop half a beat. Add A to sustain the echo. Let go to return to the running track. Use B to hide or show the pads.',
   ],
   [
     'M6 29 C9 16 19 11 27 8 M8 30 C17 39 30 42 41 31 M25 7l4 5m-5 30 5-5 M17 21L37 15M17 25L37 31 M35 18l4-4-6-1M36 28l4 4-6 1',
     'Filter',
-    'Touch your thumb to your index finger away from your palm to keep the bass and flood the screen with color. Open to bring the highs back. With two hands, use the one on screen right.',
+    'In Manual, pinch to soften the highs and open to bring them back. In Flow, raise your palm for a brighter sound or lower it for a warmer tone.',
     'Drag vertically on the stage. Pull down for bass and a full color wash. Lift up to bring back the highs.',
   ],
   [
     'M11 22a15 15 0 0 1 28-6M32 15l8 3 1-9M37 27a15 15 0 0 1-28 5M17 33l-9-3-1 9M18 24h12M24 18v12',
     'Echo',
-    'Tilt an open palm and hold briefly for echo. With two hands, use your left hand for echo and pinch it to lower the volume.',
+    'Tilt an open palm to add echo. Return it upright to release. With two hands, tilt the left palm.',
     'Slide Echo in either direction. Left darkens the sound, right cuts the bass. Return to the center to clear it.',
   ],
   [
@@ -443,6 +446,7 @@ const movements = [
 ];
 $('#accompany').onclick = () => {
   accompany = !accompany;
+  if (!accompany) deck.accent(null);
   $('#accompany').setAttribute('aria-pressed', String(accompany));
 };
 $('#fingerPads').onclick = () => {
@@ -451,8 +455,8 @@ $('#fingerPads').onclick = () => {
 };
 function flowTip() {
   return fingerPads
-    ? 'Lift to brighten · Lower for warmth · Center to reset'
-    : 'Lift to brighten · Lower for warmth · Finger FX off';
+    ? 'Spread to pitch up · Fist for bass · Push to drum'
+    : 'Spread to pitch up · Fist for bass · Finger pads off';
 }
 function showGuide(useHands) {
   $('#handMotion').hidden = !useHands;
@@ -489,7 +493,7 @@ function showGuide(useHands) {
       (useHands ? 'Layer your fingers' : 'Stack effects') +
       '</h3><p>' +
       (useHands
-        ? 'With finger FX on, hold up to three fingers still for half a second. When the ring fills, the effect kicks in. Open your palm to clear it. Switch to Manual for instant pads.'
+        ? 'Show one to three fingers to play the pads. Open your palm to release them. Moving through a wave suppresses new pads. The fist row applies in Manual only.'
         : 'Hold Q and W to bend the echo rings with the wave. Tap up to three pads on each side. Tap a lit pad again to remove it. Fists play alone on their side.') +
       '</p><div class="lesson"><b>Gesture</b><span>Left · Tone</span><span>Right · Beat</span></div>' +
       chart
@@ -639,6 +643,7 @@ const controller = controls(
       if (!deck.playing) notify('Press Play to add drums.');
       return false;
     }
+    recentHit = { side, name: side === 'left' ? 'Kick' : 'Snare', until: performance.now() + 240 };
     fx.drums[side === 'left' ? 0 : 1] = { at: performance.now(), strength };
     return true;
   }
@@ -675,6 +680,10 @@ function resetFlow() {
   matchCustom.reset();
   platter.reset();
   expression.reset();
+  deck.handTone(null);
+  gestureMusic.reset();
+  recentHit = null;
+  deck.accent(null);
   sweep.reset();
   deck.sweep(null);
   $('#toneReadout').hidden = true;
@@ -814,8 +823,35 @@ function preview(hands, state, feedback) {
   }
   trace.clearRect(0, 0, w, h);
   drawTone(w, h, hands.find((hand) => hand.side === state?.lead), state?.shade);
+  if (state?.tones) {
+    const lines = [];
+    for (const side of ['left', 'right']) {
+      const value = state.tones[side];
+      const prefix = side === 'left' ? 'L ' : 'R ';
+      if (recentHit?.side === side && recentHit.until > state.time) lines.push(prefix + recentHit.name);
+      else if (value) {
+        const st = value.semitones;
+        const label = Math.abs(st) < 0.05 ? 'Spread ↔' :
+          (value.bass ? 'Bass ' : '') + (st > 0 ? '+' : '') + st.toFixed(1) + ' st';
+        lines.push(prefix + label);
+      }
+    }
+    if (lines.length) {
+      const readout = $('#toneReadout');
+      readout.textContent = lines.join('\n');
+      readout.hidden = false;
+    }
+  }
   for (const hand of hands) {
     const points = hand.points;
+    if (hand.pose === 'pitch') {
+      trace.beginPath();
+      trace.strokeStyle = handTones[hand.side === 'left' ? 0 : 1];
+      trace.lineWidth = w * 0.012;
+      trace.moveTo(w * points[4].x, h * points[4].y);
+      trace.lineTo(w * points[8].x, h * points[8].y);
+      trace.stroke();
+    }
     trace.strokeStyle = trace.fillStyle = handTones[hand.side === 'left' ? 0 : 1];
     trace.lineCap = 'round';
     trace.lineWidth = w * 0.0038;
@@ -838,23 +874,17 @@ function preview(hands, state, feedback) {
     for (const [j, num] of tips.entries()) {
       const p = points[num];
       const active =
-        hand.fingers?.includes(fingers[j]) || hand.pose === fingers[j] || (hand.pose === 'pinch' && j < 2);
+        hand.fingers?.includes(fingers[j]) || hand.pose === fingers[j] || (['pinch', 'pitch'].includes(hand.pose) && j < 2);
       trace.beginPath();
       trace.arc(w * p.x, h * p.y, w * (active ? 0.02 : 0.008), 0, Math.PI * 2);
       trace.fill();
-    }
-    if (hand.pending && hand.pending !== 'pinch') {
-      trace.beginPath();
-      trace.lineWidth = w * 0.007;
-      trace.arc(w * hand.palmX, h * hand.palmY, w * 0.044, -Math.PI / 2, Math.PI * (2 * hand.progress - 0.5));
-      trace.stroke();
     }
   }
   const label = feedback || (hands.length
     ? hands
         .map((h) => {
           const pose = h.pose === 'chord' ? h.fingers.length + ' notes' : h.pose;
-          return h.side[0].toUpperCase() + ' ' + (h.pending ? 'hold ' + h.pending : pose);
+          return h.side[0].toUpperCase() + ' ' + pose;
         })
         .join(' · ')
     : 'Show your hands');
@@ -909,10 +939,21 @@ function releaseCameraFX() {
     anchors = [];
   }
 }
-function lightTouch(hands, aspect, now, occupied, held) {
+function lightTouch(hands, aspect, now, occupied, held, auto = false) {
   const motion = sweep(hands, aspect, now, occupied);
   if (held && motion) motion.amount *= 0.65;
   deck.sweep(motion);
+  if (auto && !occupied && !held) {
+    const guess = gestureMusic(hands, aspect, now);
+    if (motion?.side) {
+      const mood = guess?.mood || (motion.speed > 1.2 ? 'rush' : 'glide');
+      const accent = deck.accent({ ...motion, mood });
+      if (accent) recentHit = { ...accent, until: now + 225 };
+    }
+  } else {
+    gestureMusic.reset();
+    if (occupied || held) deck.accent(null);
+  }
   fx.wave = motion && { amount: motion.amount * 0.45, bend: (motion.color - 0.5) * 1.4, rate: 1.2 };
   if (motion?.amount > 0.14) return 'Sweep · ' + (motion.color < 0.5 ? 'Warm' : 'Bright');
 }
@@ -956,9 +997,10 @@ function onHands(hands, now = performance.now()) {
   }
   const state = expression(hands, aspect, now, { following, fingerPads, accompany });
   const { playing, wave, note, hits, snapshot } = state;
+  deck.handTone(state.tones);
   const held = snapshot.left.length || snapshot.right.length;
-  const touch = lightTouch(hands, aspect, now, !following || sweepOccupied(state), held);
-  preview(playing, state, playing.some((h) => h.pending) ? undefined : touch);
+  const touch = lightTouch(hands, aspect, now, !following || sweepOccupied(state), held, accompany);
+  if (following) state.time = now;
   if (following) {
     if (wave) fx.wave = wave;
     lastWaveAt = wave && playing.length === 1 ? now : -Infinity;
@@ -975,9 +1017,10 @@ function onHands(hands, now = performance.now()) {
   applyFX(snapshot.open, snapshot.turn);
   controller.sense(anchors, snapshot.fusion);
   hits.forEach((strength, i) => {
-    if (strength) controller.strike(i, strength);
+    if (strength) controller.strike(i, Math.max(0.68, strength));
   });
   if (snapshot.speed) scratch(snapshot.speed);
+  preview(playing, state, touch);
 }
 function updateCamera(status) {
   cameraState = status;

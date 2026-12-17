@@ -1,11 +1,24 @@
 import { palmSample, readWave } from './wave.js';
 
-// A pad is armed only after a settled pose. A pose passing through the frame
-// while the player is drawing a curve must never start a new pad.
-const holdMs = 480;
-function moved(from, point) {
-  if (Math.hypot(point.x - from.x, point.values[0] - from.values[0]) > 0.029) return true;
-  return point.values.slice(1).some((x, i) => Math.abs(x - from.values[i + 1]) > 0.19);
+// Reject travelling poses without making a stationary hand wait a second
+// time after PoseTracker's debounce. Finger reach can change during a chord.
+function moving(history, point) {
+  for (let i = history.length - 2; i >= 0; i--) {
+    const from = history[i];
+    const dt = point.t - from.t;
+    if (Math.hypot(point.x - from.x, point.values[0] - from.values[0]) > 0.0025 + 0.000063 * dt) return true;
+    if (Math.abs(point.depth - from.depth) > 0.075) return true;
+    // A forward push changes both palm axes before the filtered depth reacts.
+    if (point.axes && from.axes) {
+      const a = Math.log(point.axes[0] / from.axes[0]);
+      const b = Math.log(point.axes[1] / from.axes[1]);
+      if (a * b > 0 && Math.abs(a + b) > 0.042 + 0.00021 * dt) return true;
+    }
+    for (let k = 1; k < Math.min(7, point.values.length); k++)
+      if (Math.abs(point.values[k] - from.values[k]) > 0.06 + 0.0003 * dt) return true;
+    if (dt >= 190 && i <= history.length - 3) break;
+  }
+  return false;
 }
 function quiet(hand, pose = 'neutral') {
   return { ...hand, x: hand.palmX, y: hand.palmY, pose, open: 1, turn: 0.5, fingers: [] };
@@ -16,13 +29,11 @@ function decide(track, hand, point, wave, fingerPads) {
   const key = raw.length ? raw.join('+') : hand.pose;
   if (wave) {
     track.blocked = key;
-    track.anchor = null;
     track.notes = [];
     return { ...quiet(hand, wave.kind), depth: 0.5 };
   }
   if (!fingerPads && raw.length) {
     track.notes = [];
-    track.anchor = null;
     return quiet(hand);
   }
   if (track.blocked === key && (raw.length || key === 'pinch')) return quiet(hand);
@@ -30,24 +41,17 @@ function decide(track, hand, point, wave, fingerPads) {
   // Keep a latched note when a second finger starts to extend. Dropping
   // fingers, opening a palm and letting go of a pinch are always immediate.
   track.notes = track.notes.filter((note) => raw.includes(note));
-  if (!raw.length && key !== 'pinch') {
-    track.anchor = null;
-    return hand;
-  }
-  const moving = key !== 'pinch' && track.history.some((p) => point.t - p.t <= 210 && moved(p, point));
-  if (track.key !== key || !track.anchor || moving || (key !== 'pinch' && moved(track.anchor, point))) {
-    track.anchor = point;
-    track.key = key;
-  }
-  const progress = (point.t - track.anchor.t) / (key === 'pinch' ? 105 : holdMs);
-  if (progress >= 1) {
+  const settled = hand.poseSettled ?? (track.key === key && track.history.length >= 3);
+  track.key = key;
+  if (!raw.length && key !== 'pinch') return hand;
+  if (raw.length && raw.length === track.notes.length) return hand;
+  if (settled && (key === 'pinch' || !moving(track.history, point))) {
     track.notes = raw;
     return hand;
   }
-  if (raw.length && raw.length === track.notes.length) return hand;
   const notes = track.notes;
   const pose = notes.length > 1 ? 'chord' : notes[0] || 'neutral';
-  return { ...quiet(hand, pose), fingers: notes, pending: hand.pose, progress };
+  return { ...quiet(hand, pose), fingers: notes };
 }
 
 // The two hands have independent histories. Keep a lead hand while it is

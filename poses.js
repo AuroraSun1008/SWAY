@@ -80,6 +80,7 @@ function measure(hand, aspect) {
 
 function classify({ p, palm, scale, gap }, last) {
   const reach = (n) => distance(p[n], palm) / scale;
+  let fistCurl = 1;
   const extended = [],
     curled = [];
   for (const finger of ['index', 'middle', 'ring', 'pinky']) {
@@ -89,6 +90,10 @@ function classify({ p, palm, scale, gap }, last) {
     const length = distance(mcp, pip) + distance(pip, dip) + distance(dip, end);
     const span = distance(mcp, end) / Math.max(1e-6, length);
     const out = reach(t) - reach(t - 2);
+    // The least folded finger limits the bass. A single extended finger
+    // keeps its pad, even with the other fingertips resting in the palm.
+    const curl = clamp(Math.max((0.87 - span) / 0.31, (0.80 - reach(t)) / 0.39));
+    fistCurl = Math.min(fistCurl, curl);
     // Once a note is sounding, allow a little knuckle flex while the next
     // digit straightens. Use the last committed shape, never a pending one.
     const held = last?.fingers.includes(finger);
@@ -113,7 +118,7 @@ function classify({ p, palm, scale, gap }, last) {
     reach(8) > 0.45;
   const meeting = opposed || (others >= 2 && reach(8) > 0.43 && reach(4) > 0.34);
   if (meeting && gap < (last?.pose === 'pinch' ? 0.4 : 0.295))
-    return { pose: 'pinch', fingers: [], analog: true };
+    return { pose: 'pinch', fingers: [], analog: true, pinchReady: true };
 
   // A folded thumb can still be nearly straight at its final joint.
   // Check the hinge, outward reach and clearance from the index knuckle.
@@ -130,9 +135,17 @@ function classify({ p, palm, scale, gap }, last) {
   // chord. Keep the continuous control until the thumb and index separate.
   const sweeping =
     meeting && others >= 2 && gap < 0.58 && (last?.pose === 'pinch' || last?.pose === 'palm');
-  if (extended.length >= 4 || sweeping) return { pose: 'palm', fingers: [], analog: meeting };
-  if (extended.length) return { pose: extended.length === 1 ? extended[0] : 'chord', fingers: extended };
-  return { pose: curled.length === 4 ? 'fist' : 'neutral', fingers: [] };
+  const pinchReady = meeting || (reach(4) > 0.4 && reach(8) > 0.49);
+  if (extended.length >= 4 || sweeping) return { pose: 'palm', fingers: [], analog: meeting, pinchReady };
+  if (extended.length)
+    return { pose: extended.length === 1 ? extended[0] : 'chord', fingers: extended, pinchReady };
+  const fist = curled.length === 4;
+  return {
+    pose: fist ? 'fist' : 'neutral',
+    fingers: [],
+    pinchReady: !fist && pinchReady,
+    fistCurl: fist ? Math.max(0.42, fistCurl) : pinchReady ? 0 : fistCurl,
+  };
 }
 
 // Debounce the whole combination atomically. The previous notes continue to
@@ -231,12 +244,20 @@ function update(track, hand, aspect, now) {
     points,
     pose,
     fingers,
+    // The previous pose may be latched during debounce. New pads may only
+    // start when the current sample agrees with the committed shape.
+    poseSettled: pose === candidate.pose && fingers.join('+') === candidate.fingers.join('+'),
     x: anchor.x,
     y: anchor.y,
     palmX: palm.x,
     palmY: palm.y,
     // Unfiltered length and width, in video-height units, for short depth strokes.
     palmAxes: hand.palmAxes,
+    // Continuous measurements survive the discrete pinch → chord → palm switch.
+    tipGap: hand.gap,
+    fingerReach: hand.reaches,
+    pinchReady: candidate.pinchReady,
+    fistCurl: candidate.fistCurl ?? 0,
     reaches: hand.reaches.map((value, i) => (last ? damp(last.reaches[i], value, dt, 38) : value)),
     orientation: hand.orientation.map((value, i) =>
       last ? damp(last.orientation[i], value, dt, 38) : value

@@ -41,15 +41,15 @@ Play a track and choose **Enable camera**. Start with your hands on either side 
 - **Roll** — Keep your arm still and turn your wrist once and back, or ripple three or four fingers together. Try it palm-on or sideways. The label changes when the motion is recognized. If the fingertips overlap, turn slightly toward the camera. You can still play a chord or drum hit with the other hand.
 
 - **Stereo** — Move closer to raise that channel, back to lower it. Push quickly for a left kick or right snare. Pull back between hits. To reset the palm-size baseline, leave the frame for half a second.
-- **Auto accompaniment** — Slide an open palm horizontally at the same height for about half a second. The five ticks correspond to notes from low to high (*Glide*). SWAY skips the added note if the key is unclear. Repeated vertical bounces cue light percussion (*Pulse* or *Rush*) on the track’s beat. Movement BPM appears once the rhythm is steady. Switch off **How to play → Hands → Auto accompaniment** to keep just the record and your effects. Toggle **Flow** off for manual play.
-- **Effects** — Pinch on the right to soften highs and flood the stage with color. Pinch on the left for volume or hold an open palm at a tilt for echo. Move sideways to stretch the wave. Flick the right palm sideways to scratch. Bring palms or index fingertips together to fuse the visuals.
+- **Auto accompaniment** — A light sweep adds a brief accent, coloured by the music and the motion. Continue sideways for a sustained note at one of five heights. Bounce vertically for percussion. Switch off **How to play → Hands → Auto accompaniment** to keep just your effects.
+- **Flow pitch & bass** — Touch thumb to index, then spread to raise pitch by up to 5 semitones. Narrow the gap to bring it down. Touch again to reset. Close a fist for bass and up to 4 semitones down. Open to release. Each hand works on its own channel. In Manual, the original pinch filter and two-hand volume controls remain available.
 
 ## Fingers, pads and shortcuts
 
-In **Flow**, hold one to three fingers or a fist still for about half a second. A ring in the preview fills before the pad starts. Open your hand to release, then make a fresh pose after a wave. For free movement, turn off **How to play → Hands → Finger & fist FX in Flow**. The switch lasts until reload. **Manual**, keys and on-screen pads keep their quick response. The keys below run from thumb to pinky.
+In **Flow**, one to three fingers can play pads as soon as the pose tracker confirms the shape. Moving through a wave suppresses new pads. Open your palm to release. Disable **How to play → Hands → Finger pads in Flow** to keep pitch, bass, waves and drums without individual finger pads. The following keys run from thumb to pinky.
 
-- **Left** — Q low cut, W dub echo, E flanger, R reverb, T drive. A or a fist freezes an echo.
-- **Right** — Y bass, U ¼-beat roll, I ⅛-beat roll, O gate, P reverse. L or a fist rolls half a beat.
+- **Left** — Q low cut, W dub echo, E flanger, R reverb, T drive. A or a Manual fist freezes an echo.
+- **Right** — Y bass, U ¼-beat roll, I ⅛-beat roll, O gate, P reverse. L or a Manual fist rolls half a beat.
 
 Hold keys or tap pads to latch. **F** fuses, **B** toggles pads. Double-click a **Depth** slider to center its channel. Drag vertically for filter or flick sideways to scratch. **Space** plays or pauses. **← / →** change songs.
 
@@ -61,6 +61,7 @@ Each record pairs one of nine WebGL particle forms with a palette. Imports use t
 
 - Audio, covers and camera frames stay on device. Leaving the stage or hiding the tab stops the camera.
 - [MediaPipe](vendor/NOTICES.md) tracks landmarks. [Flow](motion.js) classifies palm motion by comparing trajectories with synthetic examples using five nearest neighbors. [Wave and Roll](wave.js) respond to the first movement of the palm, wrist or fingertips. Ongoing waves can also use a local trajectory classifier to refine the center and visual rate. [Intent](intent.js) checks each hand independently before triggering pads. These classifiers do not infer emotion. [Accompaniment](accompany.js) follows estimated key and beat.
+- [Accents](accents.js) compares seven audio features to [30 labelled originals](music/style-bank.js) with three nearest neighbours. The nearest style chooses a timbre, not a track identity or emotion. Rebuild with `node tests/train-styles.mjs` on macOS. Open [dynamic audio checks](tests/dynamic-audio.html) in a served browser to render synthetic hand sequences and measure actual audio output.
 - The library combines [three original tracks](music/synth.py), [six CC0 recordings](music/crate/SOURCES.md) and 30 more tracks from the [day](music/day/tracks.js) and [night](music/night/tracks.js) sets. John Oestmann’s *airstream_crater* uses the artist’s album art. See [original prints](music/art/) and [day and night covers](music/prints/).
 - [Three.js license](vendor/three/LICENSE) · [Color reference](https://xhslink.com/o/9rsKVVGZRI7) · [Gesture reference by MULT, featuring Terezia](https://xhslink.com/o/A9iyzvMCle2)
 

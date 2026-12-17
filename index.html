@@ -7,7 +7,7 @@
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <title>SWAY — Gesture DJ</title>
     <link rel="stylesheet" href="./sway.css" />
-    <link rel="stylesheet" href="./performance.css" />
+    <link rel="stylesheet" href="./performance.css?v=stereo-1" />
     <link rel="stylesheet" href="./catalog.css" />
     <link rel="stylesheet" href="./gesture-studio.css" />
   </head>
@@ -396,19 +396,20 @@
             <button id="handHelp">Hands</button><button id="mouseHelp">Mouse / Touch</button>
           </div>
           <div id="handMotion">
-            <h3>Find your center</h3>
+            <h3>Play both channels</h3>
             <p>
-              Hold your palm on the middle line for the original tone. Lift to brighten the song or lower
-              to warm it up. With two hands, the right hand sets the tone. Each hand controls its own
-              channel as you move closer or farther away.
+              Start a track in Flow. Touch thumb to index, then spread to raise the pitch up to 5 semitones.
+              Pinch again to reset. Close a fist for bass and up to 4 semitones down. Open to release.
+              Your left hand plays the left channel, your right hand plays the right.
             </p>
+            <p>Push toward the camera for a kick on the left or a snare on the right. Pull back to rearm.</p>
             <h3>Wave &amp; roll</h3>
             <p>
               Lift and lower your hand once. The sound bends as you move, even straight up and down.
               Try a single wrist roll or a ripple through your fingers. Bigger moves bend further.
             </p>
             <button id="accompany" aria-pressed="true">Auto accompaniment <span></span></button>
-            <button id="fingerPads" aria-pressed="true">Finger &amp; fist FX in Flow <span></span></button>
+            <button id="fingerPads" aria-pressed="true">Finger pads in Flow <span></span></button>
           </div>
           <div id="instructions"></div>
           <p id="privacy"></p>
@@ -421,6 +422,23 @@
     <input type="file" id="pick" accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg" multiple hidden />
     <div id="drop" hidden>Drop your music</div>
     <div id="toast" role="status" hidden></div>
-    <script type="module" src="./main.js"></script>
+    <!-- Keep the camera, mixer and new gesture data in sync on returning phones. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "./accompany.js": "./accompany.js?v=stereo-1",
+          "./audio.js": "./audio.js?v=stereo-1",
+          "./custom-gestures.js": "./custom-gestures.js?v=stereo-1",
+          "./expression.js": "./expression.js?v=stereo-1",
+          "./gesture-studio.js": "./gesture-studio.js?v=stereo-1",
+          "./intent.js": "./intent.js?v=stereo-1",
+          "./poses.js": "./poses.js?v=stereo-1",
+          "./sound.js": "./sound.js?v=stereo-1",
+          "./strokes.js": "./strokes.js?v=stereo-1",
+          "./sweep.js": "./sweep.js?v=stereo-1"
+        }
+      }
+    </script>
+    <script type="module" src="./main.js?v=stereo-1"></script>
   </body>
 </html>

@@ -292,7 +292,9 @@ test('stereo faders preserve mono upmix, channel indices and independent peak pr
   assert.equal(split.outputs, 2);
   assert.equal(merge.inputs, 2);
   for (const [index, fader] of [left, right].entries()) {
-    assert.equal(split.connections[index].dest, fader);
+    const dry = split.connections[index].dest;
+    assert.equal(dry.gain.value, 1);
+    assert.equal(dry.connections[0].dest, fader);
     assert.equal(split.connections[index].output, index);
     assert.equal(fader.connections[0].dest, merge);
     assert.equal(fader.connections[0].input, index);

@@ -189,3 +189,76 @@ test('low frame rate support requires independent growth on both axes, never one
     }
   }
 });
+
+test('an unmistakable approaching palm strikes on the rise without waiting for a pullback', () => {
+  for (const hz of [10, 12, 15, 20, 24, 30]) {
+    const { step, hits } = rig(hz, 9 / 16);
+    const advance = hz >= 20 ? [1.05, 1.115] : [1.08, 1.23];
+    const reach = (scale) => [{ size: 0.12 * scale, digits: 5 }];
+    step(reach(1), hz);
+    advance.forEach((scale) => step(reach(scale)));
+    assert.equal(hits[0].length, 1, String(hz));
+    step(reach(1.32), hz);
+    step(reach(1), hz);
+    assert.equal(hits[0].length, 1);
+  }
+});
+
+// Replay continuous pushes with a vertical component, tilted wrist, a little
+// palm foreshortening, joint noise and uneven camera intervals. Include the
+// full hand-tracking path so rearms use the same identities as the live view.
+function repeated(hz, { drop = 0, amount = 0.27, duration = 470 } = {}) {
+  const tracker = new PoseTracker(),
+    read = makeStrokes(),
+    aspect = 9 / 16;
+  let seed = 800;
+  const noise = () => (seed = (16807 * seed) % 2147483647) / 1073741824 - 1;
+  const start = 518,
+    beats = [];
+  for (let i = 1, t = 0; t < start + duration * 7 + 500; t += (1000 * (1 + 0.11 * noise())) / hz, i++) {
+    const phase = (t - start) / duration;
+    const reach = phase > 0 && phase < 7 ? Math.sin(Math.PI * phase) ** 2 : 0;
+    const raw = hand(aspect, {
+      size: 0.12 * (1 + amount * reach),
+      digits: 5,
+      x: 0.32,
+      y: 0.51 - 0.05 * reach,
+      angle: 0.24 * reach,
+      width: 1 - 0.05 * reach,
+    }).map(({ x, y, z }) => ({
+      x: x + (0.0015 * noise()) / aspect,
+      y: y + 0.0015 * noise(),
+      z: z + (0.0015 * noise()) / aspect,
+    }));
+    const visible = drop && i % drop === 0 ? [] : [raw];
+    const [left, right] = read(tracker.update(visible, aspect, t), aspect, t);
+    assert.equal(right, 0);
+    if (left) beats.push(phase);
+  }
+  return beats;
+}
+
+test('consecutive push–pull cycles give one beat each despite phone frame jitter', () => {
+  for (const hz of [10, 12, 15, 20, 24]) {
+    const beats = repeated(hz);
+    assert.deepEqual(beats.map(Math.floor), [0, 1, 2, 3, 4, 5, 6], String(hz));
+    if (hz >= 15)
+      assert.ok(
+        beats.every((phase) => phase % 1 < 0.5),
+        'hit before peak at ' + hz
+      );
+    assert.equal(repeated(hz, { amount: 0 }).length, 0);
+    assert.equal(repeated(hz, { amount: 0.21, duration: 1500 }).length, 0);
+  }
+});
+
+test('a short detection gap preserves visible approach but cannot create one', () => {
+  for (const hz of [15, 20, 24]) {
+    assert.deepEqual(repeated(hz, { drop: 15 }).map(Math.floor), [0, 1, 2, 3, 4, 5, 6], String(hz));
+    const { step, hits } = rig(hz, 9 / 16);
+    step([{ size: 0.12 }], hz);
+    step([]);
+    step([{ size: 0.15 }], hz);
+    assert.equal(hits[0].length, 0);
+  }
+});

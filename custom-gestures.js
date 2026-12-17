@@ -260,9 +260,29 @@ function settledPath(template, trace, row, now) {
   return trace.slice(0, end + 1);
 }
 
-function choose(allowed, history, now, row, heldPose, lock) {
-  const tail = history.filter((f) => now - f.t < 140);
-  const steady = !heldPose && tail.every((f) => distance(f.row, row) < 0.055);
+// Keep the moving palm out of the pose matcher. Changing just the fingers
+// can be intentional and was already debounced by the landmark tracker.
+function readyForPose(history, hand, row, now) {
+  const last = history.at(-2);
+  if (!last || hand.poseSettled === false || distance(last.row, row, 3) > 0.065) return false;
+  const depth = history.at(-1).depth;
+  for (let i = history.length - 2; i >= 0; i--) {
+    const { t, row: from } = history[i];
+    const dt = now - t;
+    if (Math.hypot(row[0] - from[0], row[1] - from[1]) > 0.0025 + 0.000063 * dt) return false;
+    const size = row[2] - from[2];
+    if (
+      Math.abs(size) > 0.0065 + 0.000033 * dt &&
+      Math.sign(size) * (depth - history[i].depth) > 0.011 + 0.00005 * dt
+    )
+      return false;
+    for (let k = 3; k <= 6; k++) if (Math.abs(row[k] - from[k]) > 0.019) return false;
+    if (dt >= 190 && i <= history.length - 3) break;
+  }
+  return true;
+}
+
+function choose(allowed, history, now, row, steady, lock) {
   const ranked = allowed
     .map((b) => {
       const motion = b.template.kind === 'motion';
@@ -309,7 +329,13 @@ export function makeGestureMatcher() {
         tracks.set(id, state);
       }
       const history = state.history;
-      if (history.at(-1)?.t !== now) history.push({ t: now, row });
+      if (history.at(-1)?.t !== now) {
+        // Average both axes to reject single-knuckle jitter, leaving the saved
+        // template scale and dynamic-gesture matching unchanged.
+        const axes = hand.palmAxes;
+        const depth = axes ? Math.log(axes[0] + axes[1]) : row[2] / 0.32;
+        history.push({ t: now, row, depth });
+      }
       state.t = now;
       while (history.length > 360 || now - history[0].t > maxMs * 1.7) history.shift();
       const allowed = candidates.filter((b) => !b.side || b.side === 'either' || b.side === hand.side);
@@ -320,18 +346,22 @@ export function makeGestureMatcher() {
       }
       // A stray landmark must not turn a sustained pad into a second tap.
       // A deliberate motion with that very same pose can still take over.
-      if (current?.template.kind === 'pose' && distance(current.template.rows[0], row, 3) < 0.125)
-        state.lastPose = now;
+      const samePose =
+        current?.template.kind === 'pose' && distance(current.template.rows[0], row, 3) < 0.125;
+      if (samePose) state.lastPose = now;
       const held = current?.template.kind === 'pose' && now - state.lastPose <= 120;
       if (!held) state.active = undefined;
       if (state.lock?.rearmed === Infinity && released(state.lock, history, row, now))
         state.lock.rearmed = now;
-      const winner = choose(allowed, history, now, row, held, state.lock);
+      // Keep a brief release grace for noise, but a different confirmed pose
+      // can take over immediately without waiting for the previous one to end.
+      const steady = !samePose && readyForPose(history, hand, row, now);
+      const winner = choose(allowed, history, now, row, steady, state.lock);
       if (state.pending !== winner?.id) {
         state.pending = winner?.id;
         state.since = now;
       }
-      if (!winner || (winner.motion ? winner.cost > 0.82 && now === state.since : now - state.since < 130)) {
+      if (!winner || (winner.motion && winner.cost > 0.82 && now === state.since)) {
         if (held) out.push({ hand, id: state.active, trigger: false, score: state.score });
         continue;
       }

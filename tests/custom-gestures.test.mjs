@@ -96,7 +96,8 @@ test('pose tolerates scale, position, slight rotation, noise and opposite mirror
   });
   const matches = perform(frames, binding(pose, 'right'));
   assert.equal(hits(matches).length, 1);
-  assert.ok(matches[0].now >= 130 && matches[0].now < 250 && matches.at(-1).now > 1500);
+  assert.equal(matches[0].now, frames.find((f) => f.hand.poseSettled).now);
+  assert.ok(matches.at(-1).now > 1500);
   assert.equal(perform(frames, binding(pose, 'left')).length, 0);
   for (const wrong of [
     { digits: '1000' },
@@ -115,6 +116,39 @@ test('pose tolerates scale, position, slight rotation, noise and opposite mirror
       JSON.stringify(wrong)
     );
   assert.equal(perform(frames, binding(pose), binding(pose, 'right', 'two')).length, 0);
+});
+
+test('Custom poses fire on the first confirmed frame and reject moving or one-frame matches', () => {
+  for (const fps of [10, 15, 24, 30, 60]) {
+    const options = { fps, aspect: 9 / 16, seconds: 1.2 };
+    const frames = take(() => ({}), options);
+    const matches = hits(perform(frames, binding(pose)));
+    assert.deepEqual(
+      matches.map((m) => m.now),
+      [(Math.ceil((72 * fps) / 1000) * 1000) / fps]
+    );
+    for (const path of [
+      (t) => ({ x: 0.26 + 0.35 * t }),
+      (t) => ({ y: 0.5 + 0.12 * Math.sin(t * 6.28) }),
+      (t) => ({ size: 0.14 + 0.055 * Math.sin(t * 6.28) }),
+      (t) => ({ angle: 0.68 * Math.sin(t * 6.28) }),
+      (t) => ({ digits: Math.round(t * fps) === 6 ? '1100' : '0011' }),
+    ])
+      assert.equal(hits(perform(take(path, options), binding(pose))).length, 0, [fps, path].join(' '));
+  }
+});
+
+test('Switching custom pads bypasses the release grace on a different confirmed pose', () => {
+  const other = captureGesture(take(() => ({ digits: '0001' })));
+  for (const fps of [10, 15, 24, 30, 60]) {
+    const frames = take((t) => ({ digits: t < 1 ? '1100' : '0001' }), { fps, aspect: 9 / 16 });
+    const matches = hits(perform(frames, binding(pose), binding(other, 'either', 'two')));
+    assert.deepEqual(
+      matches.map((m) => m.id),
+      ['one', 'two']
+    );
+    assert.equal(matches[1].now, frames.find((f) => f.now >= 1000 && f.hand.poseSettled).now);
+  }
 });
 
 test('a single stroke fires once at different speeds and camera rates without a repeat', () => {
@@ -164,11 +198,11 @@ test('one reach, wrist turn, curl or drawn loop is distinct from a translation',
   }
 });
 
-test('pose releases and rearms with a fresh hold, IDs stay separate and reset cancels history', () => {
+test('pose releases and rearms on the next confirmed shape, IDs stay separate and reset cancels history', () => {
   const frames = take((t) => ({ digits: t > 0.5 && t < 1 ? '0011' : '1100' }));
   const matches = hits(perform(frames, binding(pose)));
   assert.equal(matches.length, 2);
-  assert.ok(matches[1].now > 1100);
+  assert.equal(matches[1].now, frames.find((f) => f.now >= 1000 && f.hand.poseSettled).now);
   const read = makeGestureMatcher();
   const both = frames
     .slice(0, 10)

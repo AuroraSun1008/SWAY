@@ -2,7 +2,7 @@ import { captureGesture, makeGestureMatcher } from './custom-gestures.js';
 import { effects, gestureLibrary, actions } from './gesture-library.js';
 
 const hints = {
-  flow: 'Move with the track. Lift a palm to brighten, dip to soften or roll your wrist to bend the sound.',
+  flow: 'Touch thumb to index and spread for higher pitch. Close a fist for bass. Push forward for a kick on the left or a snare on the right.',
   scratch:
     'Left side · Open a palm, then move up to push or down to pull. Close to release. Right side · Pinch and slide left to cut, right to reopen.',
   custom:

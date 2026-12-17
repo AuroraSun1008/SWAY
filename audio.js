@@ -1,6 +1,7 @@
 // A single local deck. All timing, including the signed scratch playhead,
 // uses the audio clock rather than requestAnimationFrame.
 import { controls, depthDB, drumSample, SoundRack, stereoFaders } from './sound.js';
+import { Accents } from './accents.js';
 import { Accompaniment, scoreTrack } from './accompany.js';
 
 const clamp = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
@@ -111,7 +112,7 @@ function tempo(onsets) {
 }
 
 // Palette numbers are visual suggestions, not genre classifications.
-function analyze(buffer, knownBpm) {
+export function analyze(buffer, knownBpm) {
   const sr = buffer.sampleRate,
     size = buffer.length;
   const l = buffer.getChannelData(0);
@@ -204,6 +205,11 @@ function analyze(buffer, knownBpm) {
     palette = 7; // Indie pop
   else palette = 0; // Dream pop
   const score = scoreTrack(buffer, knownBpm > 0 ? knownBpm : bpm, flux, start, step);
+  // Features for a lightweight, local sound match. Use the same analysis
+  // for imported files and the examples, independent of title or filename.
+  const mean = waveform.reduce((sum, x) => sum + x, 0) / waveform.length;
+  const contrast = Math.sqrt(waveform.reduce((sum,x) => sum+(x-mean)**2,0) / waveform.length);
+  score.features = [60/score.beat, density, bass, Math.log10(.0001+air), score.pulse, contrast, score.tonal];
   return { duration: buffer.duration, waveform, palette, bpm, score };
 }
 
@@ -286,11 +292,14 @@ export class Deck {
     this._buffer = buffer;
     this.duration = meta.duration;
     this._tempo = knownBpm > 0 ? knownBpm : meta.bpm || 120;
+    this._accents = new Accents(this._ctx, this._faders, score);
     this._accompaniment = new Accompaniment(this._ctx, this._faders, score, this._resources);
     return meta;
   }
 
   _closeRack() {
+    this._accents?.stop();
+    this.handTone(null);
     this.sweep(null);
     this.shade(0);
     this._accompaniment?.stop();
@@ -312,6 +321,8 @@ export class Deck {
     const volume = this._fx.volume * 0.87;
     if (volume !== this._volumeTarget) {
       if (!volume) {
+        this._accents?.stop();
+        this.handTone(null);
         this._accompaniment?.stop();
         this.wave(null);
         this.shade(0);
@@ -384,6 +395,19 @@ export class Deck {
       gain.setTargetAtTime(0, now + 0.18, 0.04);
     } else gain.setTargetAtTime(0, now, 0.022);
     this._sweeping = !!active;
+  }
+
+  accent(motion) {
+    if (!this._accents) return;
+    if (!motion || !this.playing || this._scratching || !this._fx.volume) return this._accents.stop();
+    return this._accents.play(motion, this.time());
+  }
+
+  handTone(tones) {
+    const active = this.playing && !this._scratching && this._fx.volume;
+    for (const side of ['left', 'right']) {
+      this._faders?.tones?.[side]?.update(active ? tones?.[side] ?? null : null);
+    }
   }
 
   shade(db) {
@@ -620,6 +644,8 @@ export class Deck {
     this._accompaniment?.stop();
     this.wave(null);
     this.sweep(null);
+    this.handTone(null);
+    this._accents?.stop();
     this._scratching = true;
     this._syncSlip();
     this._move(Math.abs(velocity) < 0.035 ? 0 : clamp(velocity, -3, 3));

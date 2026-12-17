@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>SWAY · Dynamic hand audio</title>
+<h1 id="status">Rendering phone gestures offline…</h1>
+<pre id="report"></pre>
+<script type="module">
+  const status = document.querySelector('#status'), report = document.querySelector('#report');
+  const sr = 48000, aspect = 9/16, fps = 15;
+  let total = 0, passed = 0;
+  function check(ok, description) {
+    total++;
+    if (ok) passed++;
+    report.textContent += (ok ? 'PASS  ' : 'FAIL  ') + description + '\n';
+  }
+
+  // Interpolate articulated palm-relative positions between the start
+  // and end poses. Mirror back to normalized portrait camera coordinates.
+  function landmarks(side, action, amount) {
+    const gap = action === 'spread' ? amount : 1;
+    const curl = action === 'fist' ? amount : 0;
+    const mix = (a,b,t) => a.map((v,i) => v + (b[i]-v)*t);
+    const p = [[0,.8,0],[-.28,.55,0]];
+    const thumb = [[-.52,.06,0],[-.61,-.2,0],[-.49,-.39,0]];
+    const spread = [[-.45,.34,0],[-.67,.11,0],[-.9,.07,0]];
+    const folded = [[-.37,.3,0],[-.19,.22,0],[.11,.16,0]];
+    for (let j=0;j<3;j++) p.push(mix(mix(thumb[j],spread[j],gap),folded[j],curl));
+    const pinch = [[-.23,-.55,0],[-.35,-.61,0],[-.46,-.41,0]];
+    for (let digit=0;digit<4;digit++) {
+      const a = (digit-1)*.24;
+      p.push([a,-.2,0]);
+      for (const [j,k] of [.45,.74,1].entries()) {
+        const extended = [a*(1+.22*k),-.2-.86*k,0];
+        const bent = [a,[-.35,-.1,.16][j],[-.23,-.31,-.18][j]];
+        p.push(mix(digit ? extended : mix(pinch[j],extended,gap),bent,curl));
+      }
+    }
+    return p.map(([x,y,z])=>({
+      x: (side ? .29 : .71) + (side ? 1 : -1)*.105*x/aspect,
+      y: .51 + .105*y,
+      z: .105*z/aspect,
+    }));
+  }
+
+  function sequence(PoseTracker, makeExpression, gestures) {
+    const tracker = new PoseTracker(), flow = makeExpression();
+    const frames = [];
+    for (const [group,actions] of gestures.entries()) {
+      for (let i=1;i<fps*2;i++) {
+        const t = i/fps, now = 2*group + t;
+        const amount = Math.max(0, Math.min(1,(t-1/3)/.4,(1.73-t)/.4));
+        const points = t >= 1.8 ? [] : actions.map((a,side)=>landmarks(side,a,amount));
+        const hands = tracker.update(i%2 ? points.reverse() : points, aspect, now*1000);
+        const { tones } = flow(hands,aspect,now*1000);
+        if (!tones) throw Error('Flow did not return stereo tone controls');
+        frames.push({now,tones});
+      }
+    }
+    return frames;
+  }
+
+  async function render(Deck, signals, gestures, path) {
+    const ctx = new OfflineAudioContext(2, 2*gestures.length*sr, sr);
+    const buffer = ctx.createBuffer(2, ctx.length, sr);
+    for (const [side,hz] of signals.entries()) {
+      const samples = buffer.getChannelData(side);
+      for (let i=0;i<samples.length;i++) samples[i]=.048*Math.sin(2*Math.PI*hz*i/sr);
+    }
+    const deck = new Deck(), original = window.AudioContext;
+    try {
+      window.AudioContext = function() { return ctx; };
+      deck._init();
+    } finally { window.AudioContext = original; }
+    if (deck._ctx !== ctx) throw Error('Expected an offline renderer');
+    deck._buffer = buffer;
+    deck._tempo = 120;
+    deck.duration = buffer.duration;
+    deck.play();
+    // One 15 fps frame is exactly 25 audio render blocks. Change the
+    // live graph at each capture time, never on a wall-clock timer.
+    const events = path.map(({now,tones})=>ctx.suspend(now).then(()=>{
+      try { deck.handTone(tones); } finally { ctx.resume(); }
+    }));
+    const [out] = await Promise.all([ctx.startRendering(),...events]);
+    return [out.getChannelData(0),out.getChannelData(1)];
+  }
+
+  const span = (data,start,end) => data.subarray(Math.round(start*sr),Math.round(end*sr));
+  const rms = data => Math.sqrt(data.reduce((sum,value)=>sum+value*value,0)/data.length);
+  function pitch(data) {
+    const crossings = [];
+    for (let i=1;i<data.length;i++) if (data[i]>0 && data[i-1]<=0)
+      crossings.push(i-data[i]/(data[i]-data[i-1]));
+    return (crossings.length-1)*sr/(crossings.at(-1)-crossings[0]);
+  }
+
+  try {
+    const [{Deck},{PoseTracker},{makeExpression}] = await Promise.all([
+      import('../audio.js'),import('../poses.js'),import('../expression.js')
+    ]);
+    const run = (signals,gestures) => render(Deck,signals,gestures,sequence(PoseTracker,makeExpression,gestures));
+    const signals = [400,600], gestures = [['spread',null],[null,'fist'],['fist','spread']];
+    const output = await run(signals,gestures);
+    for (const [group,actions] of gestures.entries()) {
+      const t = group*2;
+      for (const [i,action] of actions.entries()) {
+        const hz=signals[i], label=(i ? 'R ' : 'L ') + (action || 'neutral');
+        const data = output[i];
+        const initial=pitch(span(data,t+.16,t+.3));
+        const early=pitch(span(data,t+.56,t+.68));
+        const held=pitch(span(data,t+.99,t+1.29));
+        const released=pitch(span(data,t+1.94,t+1.99));
+        const target=hz*2**((action==='spread' ? 5 : action==='fist' ? -4 : 0)/12);
+        // The first change in joint geometry is at 400 ms. Compare the
+        // rendered signal to its phase-matched dry output, not the UI.
+        if (action) {
+          const onset=span(data,t+.40,t+.61).findIndex((v,j)=>Math.abs(v-data[Math.round((t+.20)*sr)+j])>.00045);
+          const delay=1000*onset/sr;
+          check(onset>=0 && delay<65, label+' · first audible deviation '+delay.toFixed(1)+' ms after first moving frame');
+        }
+        if (action) check(action==='spread' ? early>hz*1.02 : early<hz*.98,
+          label+' during first move · '+early.toFixed(1)+' Hz');
+        check(Math.abs(initial-hz)<1 && Math.abs(held-target)<(action ? target*.02 : 1),
+          label+' · '+hz+' → '+held.toFixed(1)+' Hz');
+        if (!action) {
+          // Compare identical carrier phases throughout the complete gesture.
+          const baseline = span(data,t+.20,t+.30);
+          const error = rms(span(data,t+.4,t+1.7).map((v,j)=>v-baseline[j%baseline.length]));
+          check(error < .00001,label+' · opposite hand leaves the signal unchanged');
+        }
+        check(Math.abs(released-hz)<1,label+' release · '+released.toFixed(1)+' Hz');
+      }
+    }
+    const spectral = await run([80,4000],[['fist','fist']]);
+    const [low,high] = spectral.map(signal=>20*Math.log10(rms(span(signal,1,1.3))/rms(span(signal,.15,.30))));
+    check(low>3 && low<10,'Fist · 80 Hz bass '+low.toFixed(1)+' dB');
+    check(high < -10,'Fist · 4 kHz highs '+high.toFixed(1)+' dB');
+    const [{Accents},{bank}] = await Promise.all([import('../accents.js'),import('../music/style-bank.js')]);
+    for (const style of ['Jazz','House','Breaks']) {
+      const ctx=new OfflineAudioContext(2, sr, sr);
+      const merge=ctx.createChannelMerger(2);
+      merge.connect(ctx.destination);
+      const left=ctx.createGain(), right=ctx.createGain();
+      left.connect(merge,0,0);
+      right.connect(merge,0,1);
+      const score={root:0,tonal:1,beat:.5,level:.8,origin:.25,features:bank.find(row=>row[0]===style).slice(1)};
+      const player=new Accents(ctx,{left,right},score);
+      const first=player.play({side:'left',amount:.7,color:.5,height:.3,mood:'glide'},.06);
+      const again=ctx.suspend(.5).then(()=>{
+        player.play({side:'right',amount:.7,color:.5,height:.3,mood:'rush'},.56);
+        ctx.resume();
+      });
+      const [audio]=await Promise.all([ctx.startRendering(),again]);
+      const l=audio.getChannelData(0), r=audio.getChannelData(1);
+      check(rms(span(l,0,.04))>.006 && rms(span(r,0,.48))===0,style+' · immediate left '+first.name);
+      check(rms(span(r,.51,.55))>.006 && rms(span(l,.51,.99))===0,style+' · isolated right brush');
+      check(rms(span(r,.9,.99))===0,style+' · quiet after release');
+    }
+    status.textContent=(passed===total?'PASS':'FAIL')+' · '+passed+'/'+total+' dynamic audio checks';
+  } catch (error) {
+    status.textContent='ERROR · dynamic audio checks';
+    report.textContent += error.message+'\n'+error.stack;
+  }
+</script>

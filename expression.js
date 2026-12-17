@@ -1,3 +1,4 @@
+import { makeHandTone } from './hand-tone.js';
 import { makeIntent } from './intent.js';
 import { makeConductor } from './motion.js';
 import { interpret } from './performance.js';
@@ -24,10 +25,10 @@ function readTilt(history) {
   const turn = last.turn - 0.5;
   if (Math.abs(turn) < 0.15 || !last.open) return 0.5;
   // A passing wrist angle during a roll must not open another echo send.
-  const still = history.filter((p) => p.t >= last.t - 300);
+  const still = history.slice(-3);
   if (
-    last.t - still[0].t < 210 ||
-    still.some((p) => !p.open) ||
+    still.length < 3 ||
+    still.some((p) => !p.open || !p.spread) ||
     travel(still, 'turn') > 0.057 ||
     travel(still, 'x') > 0.048 ||
     travel(still, 'y') > 0.048
@@ -40,8 +41,7 @@ function swipe(history, now, aspect) {
   // Confirm an open, fast horizontal stroke with several samples. A single
   // spurious camera coordinate must not change the track's playhead.
   let rows = history.filter((p) => p.t >= now - 138);
-  if (rows.length < 3 && history.length >= 3 && now - history.at(-3).t <= 260)
-    rows = history.slice(-3);
+  if (rows.length < 3 && history.length >= 3 && now - history.at(-3).t <= 260) rows = history.slice(-3);
   if (rows.length < 3 || rows.some((p) => !p.open)) return 0;
   const end = rows.at(-1),
     start = rows[0],
@@ -56,7 +56,7 @@ function swipe(history, now, aspect) {
   )
     return 0;
   const dir = Math.sign(dx);
-  const move = rows.map((p, i) => (i ? dir * (p.x - rows[i - 1].x) / Math.min(1, aspect) : 0));
+  const move = rows.map((p, i) => (i ? (dir * (p.x - rows[i - 1].x)) / Math.min(1, aspect) : 0));
   if (move.some((d) => d < -0.004) || Math.max(...move) > 0.78 * Math.abs(dx)) return 0;
   return dir * Math.min(2, 1.12 + (Math.abs(speed) - 2.35) * 0.38);
 }
@@ -102,25 +102,17 @@ function phrase(history, suggestion, now, aspect) {
 
 export function makeExpression() {
   const intent = makeIntent(),
+    tone = makeHandTone(),
     conductor = makeConductor();
-  let gestures,
-    strokes,
-    histories,
-    lastTime,
-    joinedAt,
-    leadId,
-    leadSince,
-    shade,
-    tilt,
-    playingNote,
-    confirmed;
+  let gestures, strokes, histories, lastTime, joinedAt, leadId, shade, tilt, playingNote, confirmed;
   function reset() {
     intent.reset();
+    tone.reset();
     conductor.reset();
     gestures = interpret();
     strokes = makeStrokes();
     histories = new Map();
-    lastTime = joinedAt = leadId = leadSince = playingNote = undefined;
+    lastTime = joinedAt = leadId = playingNote = undefined;
     shade = 0;
     tilt = 0.5;
     confirmed = -Infinity;
@@ -138,11 +130,33 @@ export function makeExpression() {
       reset();
     const dt = lastTime == null ? 0 : now - lastTime;
     lastTime = now;
-    const { hands: playing, wave } = intent(hands, aspect, now, following, fingerPads);
+    // Measure travel and finger spacing before a pose can consume the hand.
+    const hits = strokes(hands, aspect, now);
+    const tones = tone(following ? hands : [], aspect, now);
+    const reserved = tones.left || tones.right;
+    const free = reserved ? hands.filter((h) => !tones[h.side]) : hands;
+    const response = intent(free, aspect, now, following, fingerPads);
+    const wave = reserved || hits.some(Boolean) ? null : response.wave;
+    const playing = reserved
+      ? hands
+          .map((h) => {
+            const value = tones[h.side];
+            if (!value) return response.hands.find((a) => a.side === h.side);
+            return {
+              ...h,
+              pose: value.bass ? 'bass' : 'pitch',
+              fingers: [],
+              turn: 0.5,
+              open: 1,
+              depth: 0.5,
+              x: h.palmX,
+              y: h.palmY,
+            };
+          })
+          .filter(Boolean)
+      : response.hands;
     const snapshot = gestures(playing, aspect, now);
-    const free = playing.filter((h) => h.pose !== 'wave' && h.pose !== 'roll');
-    const hits = strokes(free, aspect, now);
-    const result = { playing, snapshot, hits, wave, note: null, shade: 0, lead: null };
+    const result = { playing, snapshot, hits, tones, wave, note: null, shade: 0, lead: null };
     if (!following || !playing.length) return result;
     const current = new Map();
     for (const hand of playing) {
@@ -158,6 +172,7 @@ export function makeExpression() {
         y: hand.palmY,
         z: hand.depth ?? 0.5,
         open: hand.pose === 'palm' || tapping,
+        spread: hand.open > 0.43,
         turn: hand.turn ?? 0.5,
       });
       while (history[0].t < now - 680) history.shift();
@@ -172,21 +187,30 @@ export function makeExpression() {
     const path = histories.get(key);
     if (leadId !== key) {
       leadId = key;
-      leadSince = now;
       conductor.reset();
       playingNote = null;
     }
+    // A pinch or fist belongs to one channel, never the shared filter,
+    // master level, scratch or freeze. Independent drum strikes still work.
+    if (reserved) {
+      snapshot.open = snapshot.level = 1;
+      snapshot.speed = snapshot.fusion = shade = 0;
+      snapshot.turn = tilt = 0.5;
+      playingNote = conductor.reset();
+      joinedAt = undefined;
+      return result;
+    }
     result.lead = primary.side;
     // Short attack, slight tremor rejection and a stable resting zone.
-    const target = shadeAt(primary.palmY) * smooth((now - leadSince) / 135);
-    shade += (target - shade) * (1 - Math.exp(-dt / 54));
+    const target = shadeAt(primary.palmY);
+    shade += (target - shade) * (1 - Math.exp(-(dt || 34) / 32));
     result.shade = Math.round(shade * 20) / 20;
 
     // Suppress unconfirmed fingertip proximity on relaxed open palms.
     snapshot.open = primary.pose === 'pinch' ? snapshot.open : 1;
     snapshot.level = left?.pose === 'pinch' && right ? snapshot.level : 1;
     const twist = readTilt(histories.get(secondary.id ?? secondary.side));
-    tilt += (twist - tilt) * (1 - Math.exp(-dt / (twist === 0.5 ? 60 : 105)));
+    tilt += (twist - tilt) * (1 - Math.exp(-dt / (twist === 0.5 ? 40 : 50)));
     snapshot.turn = Math.abs(tilt - 0.5) < 0.012 ? 0.5 : tilt;
     if (snapshot.fusion < 0.1 || wave) joinedAt = undefined;
     else joinedAt ??= now;

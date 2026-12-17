@@ -13,6 +13,20 @@ function sample(h, t) {
     ],
   };
 }
+// Give the filter a light start on the first meaningful displacement.
+// Keep added notes for corroborated movement. Never colour a teleport.
+function attack(history) {
+  const a = history.at(-2),
+    b = history.at(-1);
+  if (!a) return;
+  const dx = b.v[0] - a.v[0],
+    dy = b.v[1] - a.v[1];
+  const travel = Math.hypot(dx, dy);
+  if (travel < 0.014 || travel > 0.12 || b.t - a.t < 10) return;
+  const speed = (travel * 1000) / (b.t - a.t);
+  return { amount: Math.min(0.53, speed), color: clamp(0.5 + (0.32 * (dx - dy)) / travel) };
+}
+
 function moving(history) {
   const to = history.at(-1);
   if (history.length < 3) return null;
@@ -39,7 +53,7 @@ function moving(history) {
   const direction = (dx - dy + dz + turn + roll) / distance;
   // Crossing to the right or lifting opens the sound. Speed determines depth.
   const color = clamp(0.5 + 0.4 * (to.v[0] - to.v[1]) + 0.29 * clamp(direction, -1, 1));
-  return { amount, color };
+  return { amount, color, lateral: Math.abs(dz) < distance * 0.65, speed };
 }
 
 export function makeSweep() {
@@ -63,6 +77,7 @@ export function makeSweep() {
     const dt = now - last;
     last = now;
     const seen = new Set();
+    let lead;
     let max = 0,
       weight = 0,
       sum = 0;
@@ -79,9 +94,12 @@ export function makeSweep() {
       history.push(point);
       while (history.length > 3 && now - history[0].t > 196) history.shift();
       tracks.set(id, history);
-      const m = moving(history);
+      const m = moving(history) || attack(history);
       if (!m) continue;
-      max = Math.max(max, m.amount);
+      if (m.amount > max) {
+        max = m.amount;
+        lead = m.lateral ? { side: hand.side, height: clamp(1 - hand.palmY), speed: m.speed } : null;
+      }
       weight += m.amount;
       sum += m.color * m.amount;
     }
@@ -92,7 +110,7 @@ export function makeSweep() {
       level = 0;
       return null;
     }
-    return { amount: level, color };
+    return { amount: level, color, ...lead };
   }
   read.reset = reset;
   return read;
@@ -100,8 +118,10 @@ export function makeSweep() {
 
 // Discrete actions and pitch bends own the sound. A sustained finger pad
 // can still be colored by moving the hand, without triggering another pad.
-export function sweepOccupied({ wave, note, hits, snapshot: s }) {
+export function sweepOccupied({ wave, note, hits, tones, snapshot: s }) {
   return !!(
+    tones?.left ||
+    tones?.right ||
     wave ||
     note ||
     hits.some(Boolean) ||
